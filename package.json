@@ -1,0 +1,10 @@
+{
+  "name": "upscale-studio-rust",
+  "version": "1.0.1",
+  "private": true,
+  "description": "UI regression tests for the Rust/Tauri UpscaleStudio shell (mock Tauri bridge)",
+  "scripts": {
+    "test": "node tests/ui.spec.mjs",
+    "test:ui": "node tests/ui.spec.mjs"
+  }
+}

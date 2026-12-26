@@ -1,0 +1,19 @@
+# Rust build artifacts
+/target
+**/*.rs.bk
+
+# Packaged release bundles & staging
+/dist
+/build
+
+# Test outputs
+/test-artifacts
+
+# Node / UI test deps
+/node_modules
+npm-debug.log*
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.log

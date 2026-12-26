@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>UpscaleStudio — ارتقای کیفیت ویدیو</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="bg-orbs" aria-hidden="true">
+    <span class="orb orb-a"></span>
+    <span class="orb orb-b"></span>
+    <span class="orb orb-c"></span>
+    <div class="bg-grid"></div>
+  </div>
+
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="4" y="10" width="40" height="28" rx="8" stroke="white" stroke-width="2.4" opacity="0.9"/>
+            <path d="M20 19.5L29 24L20 28.5V19.5Z" fill="white"/>
+            <path d="M38 4L39.6 8.4L44 10L39.6 11.6L38 16L36.4 11.6L32 10L36.4 8.4L38 4Z" fill="white"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>Upscale<span>Studio</span></h1>
+          <p>ارتقای کیفیت ویدیو؛ ساده، سریع و حرفه‌ای</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <div class="pill-version">نسخه <b id="appVersion">۱.۰.۰</b></div>
+      </div>
+    </header>
+
+    <main>
+      <!-- انتخاب فایل -->
+      <section class="card drop-card" id="dropCard">
+        <div id="dropEmpty" class="drop-empty">
+          <div class="drop-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 16V4"/><path d="M7.5 8.5L12 4l4.5 4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>
+            </svg>
+          </div>
+          <h2>ویدیو را اینجا رها کنید</h2>
+          <p>یا برای انتخاب فایل کلیک کنید</p>
+          <div class="formats">MP4 · MOV · MKV · AVI · WebM · M4V · TS</div>
+          <button class="btn ghost" id="pickBtn" type="button">انتخاب ویدیو</button>
+        </div>
+
+        <div id="fileLoading" class="file-loading hidden">
+          <div class="spinner small"></div>
+          <span>در حال خواندن اطلاعات ویدیو…</span>
+        </div>
+
+        <div id="fileView" class="file-view hidden">
+          <div class="thumb-wrap">
+            <img id="thumb" alt="پیش‌نمایش ویدیو" draggable="false" />
+            <div class="thumb-fallback" id="thumbFallback" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5l5 2.5-5 2.5v-5z"/></svg>
+            </div>
+            <span class="thumb-badge" id="thumbRes"></span>
+          </div>
+          <div class="file-meta">
+            <div class="file-name" id="fileName" title=""></div>
+            <div class="chips" id="fileChips"></div>
+            <div class="file-target" id="targetNote"></div>
+          </div>
+          <div class="file-actions">
+            <button class="btn ghost sm" id="changeBtn" type="button">تغییر ویدیو</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- تنظیمات -->
+      <section class="settings lockable" id="settingsSection">
+        <div class="card setting-card">
+          <div class="setting-head"><span class="step">۱</span><h3>رزولوشن هدف</h3></div>
+          <div class="segmented" id="resGroup" role="radiogroup" aria-label="رزولوشن هدف">
+            <button type="button" class="seg-btn" data-value="1080" role="radio">
+              <span class="seg-title">1080p</span><small class="seg-sub" data-sub="1080">Full HD</small>
+            </button>
+            <button type="button" class="seg-btn" data-value="1440" role="radio">
+              <span class="seg-title">1440p</span><small class="seg-sub" data-sub="1440">2K</small>
+            </button>
+            <button type="button" class="seg-btn" data-value="2160" role="radio">
+              <span class="seg-title">4K</span><small class="seg-sub" data-sub="2160">Ultra HD</small>
+            </button>
+          </div>
+        </div>
+
+        <div class="card setting-card">
+          <div class="setting-head"><span class="step">۲</span><h3>کیفیت خروجی</h3></div>
+          <div class="segmented" id="qualityGroup" role="radiogroup" aria-label="کیفیت خروجی">
+            <button type="button" class="seg-btn" data-value="max" role="radio">
+              <span class="seg-title">حداکثر</span><small class="seg-sub">حجم بیشتر</small>
+            </button>
+            <button type="button" class="seg-btn" data-value="balanced" role="radio">
+              <span class="seg-title">متعادل</span><small class="seg-sub">پیشنهادی</small>
+            </button>
+            <button type="button" class="seg-btn" data-value="fast" role="radio">
+              <span class="seg-title">کم‌حجم</span><small class="seg-sub">سریع‌تر</small>
+            </button>
+          </div>
+        </div>
+
+        <div class="card setting-card span-2">
+          <div class="setting-head"><span class="step">۳</span><h3>حالت پردازش</h3></div>
+          <div class="mode-grid" id="modeGroup" role="radiogroup" aria-label="حالت پردازش">
+            <button type="button" class="mode-option" data-mode="fast" role="radio">
+              <span class="mode-icon icon-fast" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/></svg>
+              </span>
+              <span class="mode-body">
+                <span class="mode-title">بهبود سریع فیلتری (بدون هوش مصنوعی) <span class="badge badge-teal">بدون نیاز به GPU</span></span>
+                <span class="mode-desc">پاک‌سازی، مقیاس‌بندی Lanczos و شارپ‌سازی ملایم روی هر سیستم؛ <b>جزئیات جدید نمی‌سازد</b> — برای بازسازی جزئیات از هوش مصنوعی استفاده کنید.</span>
+              </span>
+            </button>
+            <button type="button" class="mode-option" data-mode="ai" role="radio">
+              <span class="mode-icon icon-ai" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
+              </span>
+              <span class="mode-body">
+                <span class="mode-title">هوش مصنوعی Real-ESRGAN <span class="badge badge-violet">اختیاری</span></span>
+                <span class="mode-desc">بازسازی جزئیات و بافت‌ها با شبکه عصبی روی GPU — کیفیت چشمگیر برای کلیپ‌های کوتاه، کندتر از حالت سریع</span>
+              </span>
+            </button>
+          </div>
+          <div id="aiOptions" class="ai-options hidden">
+            <div class="ai-row">
+              <span class="ai-label">مصرف منابع هوش مصنوعی:</span>
+              <div class="segmented small" id="aiResourceGroup" role="radiogroup" aria-label="مصرف منابع هوش مصنوعی">
+                <button type="button" class="seg-btn" data-value="auto" role="radio">
+                  <span class="seg-title">خودکار</span><small class="seg-sub">پیش‌فرض سیستم</small>
+                </button>
+                <button type="button" class="seg-btn" data-value="light" role="radio">
+                  <span class="seg-title">کم‌مصرف</span><small class="seg-sub">رم و CPU کمتر</small>
+                </button>
+                <button type="button" class="seg-btn" data-value="eco" role="radio">
+                  <span class="seg-title">خیلی کم</span><small class="seg-sub">کمترین فشار · کندتر</small>
+                </button>
+              </div>
+            </div>
+            <p class="hint warn" id="aiHint" aria-live="polite">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9L2.6 17.1A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.9L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+              <span id="aiHintText">این حالت به کارت گرافیک سازگار با Vulkan نیاز دارد. روی سیستم‌های بدون GPU، پردازش با CPU و رم سیستم انجام می‌شود و می‌تواند سنگین باشد؛ پروفایل «کم‌مصرف» یا «خیلی کم» مصرف رم و پردازنده را محدود می‌کند (کندتر اما آرام‌تر). اگر GPU در دسترس نباشد، برنامه خودکار به حالت فیلتری برمی‌گردد.</span>
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- اعلان‌ها -->
+      <div class="notice hidden" id="notice" role="status"></div>
+
+      <!-- دکمه عملیات / پیشرفت / نتیجه -->
+      <section class="card action-card" id="actionCard">
+        <div id="idlePanel" class="panel">
+          <div class="summary">
+            <div class="summary-title" id="summaryTitle">آماده برای شروع</div>
+            <div class="summary-sub" id="summarySub">یک ویدیو انتخاب کنید تا ارتقای کیفیت آغاز شود.</div>
+          </div>
+          <button class="btn primary big" id="startBtn" type="button" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.9L18.7 9.7l-4.9 1.8L12 16.4l-1.8-4.9L5.3 9.7l4.9-1.8L12 3z"/><path d="M5 17l.9 2.1L8 20l-2.1.9L5 23l-.9-2.1L2 20l2.1-.9L5 17z" transform="translate(1 -1) scale(0.85)"/></svg>
+            شروع ارتقا
+          </button>
+        </div>
+
+        <div id="busyPanel" class="panel hidden">
+          <div class="busy-head">
+            <div class="spinner"></div>
+            <div class="busy-text">
+              <div class="busy-title" id="stageLabel">در حال پردازش…</div>
+              <div class="busy-sub" id="stageSub">لطفاً صبر کنید</div>
+            </div>
+            <div class="percent" id="percentLabel">۰٪</div>
+          </div>
+          <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressBar">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+          <div class="busy-foot">
+            <div class="stats" id="busyStats"></div>
+            <button class="btn danger-ghost sm" id="cancelBtn" type="button">لغو پردازش</button>
+          </div>
+        </div>
+
+        <div id="donePanel" class="panel hidden">
+          <div class="done-head">
+            <div class="done-check" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.2 4.2L19 7"/></svg>
+            </div>
+            <div class="done-text">
+              <h3>ویدیو با موفقیت ارتقا یافت!</h3>
+              <p id="doneName"></p>
+            </div>
+          </div>
+          <div class="chips result-chips" id="resultChips"></div>
+          <div class="result-actions">
+            <button class="btn primary" id="playBtn" type="button">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5L8 5.5z"/></svg>
+              پخش ویدیو
+            </button>
+            <button class="btn ghost compare-cta" id="compareBtn" type="button" title="مقایسه ویدیوی اصلی با خروجی نهایی ارتقایافته">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M8 7L4 12l4 5"/><path d="M16 7l4 5-4 5"/></svg>
+              مقایسه قبل و بعد
+            </button>
+            <button class="btn ghost" id="folderBtn" type="button">باز کردن پوشه</button>
+            <button class="btn ghost" id="againBtn" type="button">ویدیو جدید</button>
+          </div>
+        </div>
+
+        <div id="errorPanel" class="panel hidden">
+          <div class="error-box">
+            <div class="error-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16.5h.01"/></svg>
+            </div>
+            <div class="error-text">
+              <h3>پردازش انجام نشد</h3>
+              <p id="errorText"></p>
+            </div>
+            <button class="btn ghost sm" id="retryBtn" type="button">تلاش دوباره</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>همه پردازش‌ها روی دستگاه شما انجام می‌شود — بدون نیاز به اینترنت</span>
+      <span class="dot">•</span>
+      <span id="footerPlatform">مخصوص ویندوز</span>
+    </footer>
+  </div>
+
+  <!-- مودال مقایسه -->
+  <div class="modal hidden" id="compareModal" role="dialog" aria-modal="true" aria-labelledby="compareTitle">
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3 id="compareTitle">مقایسه قبل و بعد</h3>
+          <p class="modal-sub" id="compareSub">مقایسه فریم واقعی ویدیوی اصلی با خروجی نهایی ارتقایافته</p>
+        </div>
+        <button class="icon-btn" type="button" data-close aria-label="بستن">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div class="compare-stage" id="compareStage">
+        <div class="cmp-loading" id="cmpLoading">
+          <div class="spinner"></div>
+          <span>در حال ساخت مقایسه از خروجی نهایی…</span>
+        </div>
+        <img id="cmpAfter" class="cmp-img" alt="بعد از ارتقا" draggable="false" />
+        <div class="cmp-before-wrap" id="cmpBeforeWrap">
+          <img id="cmpBefore" class="cmp-img" alt="قبل از ارتقا" draggable="false" />
+        </div>
+        <div class="cmp-divider" id="cmpDivider" tabindex="0" role="slider" aria-label="جابه‌جایی خط مقایسه" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+          <div class="cmp-handle" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7l-5 5 5 5"/><path d="M15 7l5 5-5 5"/></svg>
+          </div>
+        </div>
+        <span class="cmp-tag cmp-tag-before">قبل</span>
+        <span class="cmp-tag cmp-tag-after">بعد</span>
+        <div class="cmp-error hidden" id="cmpError">ساخت پیش‌نمایش ممکن نشد.</div>
+      </div>
+      <p class="modal-foot">خط جداکننده را بکشید (یا با کلیدهای جهت‌دار جابه‌جا کنید) — سمت چپ: ویدیوی اصلی (مقیاس ساده) · سمت راست: خروجی نهایی ارتقایافته</p>
+    </div>
+  </div>
+
+  <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
+
+  <script src="bridge.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

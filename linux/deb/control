@@ -1,0 +1,15 @@
+Package: upscalestudio
+Version: 1.0.1
+Architecture: amd64
+Maintainer: UpscaleStudio <upscalestudio@localhost>
+Depends: @DEPENDS@
+Installed-Size: @INSTALLED_SIZE_KB@
+Section: video
+Priority: optional
+Description: Persian RTL video enhancer/upscaler (fast filter mode + optional AI)
+ UpscaleStudio improves and upscales videos with a fast filter chain or
+ optional Real-ESRGAN AI upscaling. Ships bundled ffmpeg/ffprobe and
+ realesrgan-ncnn-vulkan tools. Built with Rust/Tauri 2 (WebKitGTK frontend).
+ .
+ توضیح فارسی: بهبود و بزرگ‌نمایی ویدیو با حالت سریع فیلتری یا هوش مصنوعی
+ اختیاری (Real-ESRGAN)، با رابط کاربری فارسی راست‌به‌چپ.
