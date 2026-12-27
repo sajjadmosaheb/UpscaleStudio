@@ -117,6 +117,22 @@ Download `upscalestudio-cli-linux-x64`, `upscalestudio-cli-win32-x64.exe`, or `u
 
 ---
 
+### Recommended Optional AI Models (Offline Drop-In)
+
+UpscaleStudio ships with **`realesr-animevideov3` (×2, ~1.3 MB)** to keep downloads tiny and fast on every machine. If you have a strong Vulkan GPU and want higher detail or specialized restoration, download both the `.bin` and `.param` files for any model below, click **Models Folder** in the app, drop them in, and click **Refresh**:
+
+| Model | Size | Scale | Best For / Advantage | Recommended GPU | Direct Download (`.bin` + `.param`) |
+| --- | --- | --- | --- | --- | --- |
+| **`realesr-animevideov3`** *(Built-in)* | ~1.3 MB | 2× | Fast general video upscaling with strong temporal stability | Any Vulkan GPU / iGPU / CPU Eco | Included |
+| **`upscayl-lite-4x`** | ~2.4 MB | 4× | Lightweight **4×** upgrade for everyday footage; sharper than ×2 with very low VRAM | Integrated / mid-range GPU (2 GB+) | [`.bin`](https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/upscayl-lite-4x.bin) · [`.param`](https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/upscayl-lite-4x.param) |
+| **`digital-art-4x`** | ~8.9 MB | 4× | Crisp edges & clean flat colors for **anime, cartoons, 2D/3D renders & screen recordings** | Mid-range GPU (4 GB+) | [`.bin`](https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/digital-art-4x.bin) · [`.param`](https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/digital-art-4x.param) |
+| **`ultrasharp-4x`** | ~33.5 MB | 4× | **Maximum sharpness & fine textures** on live-action footage (skin, fabric, architecture) | Strong GPU (RTX 3060 / 6 GB+ VRAM) | [`.bin`](https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/ultrasharp-4x.bin) · [`.param`](https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/ultrasharp-4x.param) |
+| **`remacri-4x`** | ~33.5 MB | 4× | **Natural filmic texture** without over-sharpening; great for old movies, VHS & compressed clips | Strong GPU (RTX 3060 / 6 GB+ VRAM) | [`.bin`](https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/remacri-4x.bin) · [`.param`](https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/remacri-4x.param) |
+| **`high-fidelity-4x`** | ~33.5 MB | 4× | **Photorealistic restoration** for noisy or soft camera footage | Strong GPU (RTX 3060 / 6 GB+ VRAM) | [`.bin`](https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/high-fidelity-4x.bin) · [`.param`](https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/high-fidelity-4x.param) |
+| **Official `Real-ESRGAN v0.2.5.0`** | ~45 MB (zip) | 2×–4× | Official `xinntao/Real-ESRGAN` pack (`realesrgan-x4plus`, `x4plus-anime`, `animevideov3-x4`) | Mid–Strong GPU | [GitHub Release](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0) |
+
+---
+
 ### Architecture & Building from Source
 
 ```text
@@ -204,6 +220,19 @@ upscalestudio
 - **لینوکس (نسخه عمومی AppImage):** فایل `UpscaleStudio-1.2.0-x86_64.AppImage` را دانلود کرده، دسترسی اجرا بدهید و اجرا کنید.
 - **ویندوز (۶۴ بیتی پرتابل):** فایل `UpscaleStudio-1.2.0-win32-x64.zip` را استخراج کرده و مستقیماً `UpscaleStudio.exe` را اجرا کنید (بدون نیاز به نصب؛ شامل `upscalestudio-cli.exe` نیز هست).
 - **نسخه خط فرمان مستقل (`upscalestudio-cli`):** برای لینوکس، ویندوز و macOS Apple Silicon در صفحه Releases قابل دانلود است.
+
+### مدل‌های پیشنهادی AI (اختیاری و کاملاً آفلاین)
+
+نسخه پیش‌فرض با مدل سریع **`realesr-animevideov3` (حجم ۱.۳ مگابایت)** عرضه می‌شود تا فایل نصب سبک بماند. اگر کارت گرافیک قوی دارید، می‌توانید هر دو فایل `.bin` و `.param` مدل دلخواه را از جدول زیر دانلود کنید، روی دکمه **«پوشهٔ مدل‌ها»** در برنامه بزنید، فایل‌ها را داخل آن کپی کنید و **«بروزرسانی»** را بزنید:
+
+| مدل | حجم | بزرگ‌نمایی | برتری و کاربرد اصلی | گرافیک پیشنهادی | لینک دانلود مستقیم |
+| --- | --- | --- | --- | --- | --- |
+| **`realesr-animevideov3`** *(داخلی)* | ~۱.۳ مگابایت | ۲× | فوق‌العاده سریع و پایدار برای ویدیو روی هر سیستمی | هر GPU سازگار با Vulkan / حتی CPU | داخل برنامه موجود است |
+| **`upscayl-lite-4x`** | ~۲.۴ مگابایت | ۴× | بهترین ارتقای سبک **۴×** برای ویدیوهای روزمره؛ شارپ‌تر از ۲× با مصرف رم کم | گرافیک میان‌رده یا مجتمع (۲ گیگ+) | [`.bin`](https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/upscayl-lite-4x.bin) · [`.param`](https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/upscayl-lite-4x.param) |
+| **`digital-art-4x`** | ~۸.۹ مگابایت | ۴× | خطوط فوق‌العاده تمیز برای **انیمه، انیمیشن، رندرهای ۲D/۳D و ضبط صفحه‌نمایش** | گرافیک میان‌رده (۴ گیگ+) | [`.bin`](https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/digital-art-4x.bin) · [`.param`](https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/digital-art-4x.param) |
+| **`ultrasharp-4x`** | ~۳۳.۵ مگابایت | ۴× | **حداکثر شارپنس و بازسازی بافت‌های ریز** در ویدیوهای واقعی (چهره، پارچه، معماری) | گرافیک قوی (RTX 3060 / ۶ گیگ+) | [`.bin`](https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/ultrasharp-4x.bin) · [`.param`](https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/ultrasharp-4x.param) |
+| **`remacri-4x`** | ~۳۳.۵ مگابایت | ۴× | **بافت طبیعی و سینمایی** بدون تیزشدگی مصنوعی؛ عالی برای فیلم‌های قدیمی و فشرده | گرافیک قوی (RTX 3060 / ۶ گیگ+) | [`.bin`](https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/remacri-4x.bin) · [`.param`](https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/remacri-4x.param) |
+| **`high-fidelity-4x`** | ~۳۳.۵ مگابایت | ۴× | **بازسازی واقع‌گرایانه** برای ویدیوهای دوربین کم‌نور یا تار | گرافیک قوی (RTX 3060 / ۶ گیگ+) | [`.bin`](https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/high-fidelity-4x.bin) · [`.param`](https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/high-fidelity-4x.param) |
 
 </div>
 

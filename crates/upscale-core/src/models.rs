@@ -52,9 +52,9 @@ pub fn parse_model_stem(stem: &str) -> (String, u32) {
         }
     }
     let lower = trimmed.to_ascii_lowercase();
-    if lower.contains("x4") {
+    if lower.contains("x4") || lower.contains("4x") {
         (trimmed.to_string(), 4)
-    } else if lower.contains("x3") {
+    } else if lower.contains("x3") || lower.contains("3x") {
         (trimmed.to_string(), 3)
     } else {
         (trimmed.to_string(), 2)
@@ -68,6 +68,11 @@ fn friendly_label(id: &str, scale: u32, builtin: bool) -> String {
         "realesrgan-x4plus" => format!("Real-ESRGAN Photo ({tag}{scale})"),
         "realesrgan-x4plus-anime" => format!("Real-ESRGAN Anime ({tag}{scale})"),
         "realesr-general-x4v3" => format!("Real-ESRGAN General v3 ({tag}{scale})"),
+        "upscayl-lite-4x" => format!("Upscayl Lite ({tag}{scale})"),
+        "digital-art-4x" => format!("Digital Art / Anime ({tag}{scale})"),
+        "ultrasharp-4x" => format!("4x-UltraSharp ({tag}{scale})"),
+        "remacri-4x" => format!("4x-Remacri Filmic ({tag}{scale})"),
+        "high-fidelity-4x" => format!("High-Fidelity Photo ({tag}{scale})"),
         other => format!("{other} ({tag}{scale})"),
     }
 }
@@ -167,6 +172,14 @@ mod tests {
         assert_eq!(
             parse_model_stem("realesr-general-x4v3"),
             ("realesr-general-x4v3".into(), 4)
+        );
+        assert_eq!(
+            parse_model_stem("ultrasharp-4x"),
+            ("ultrasharp-4x".into(), 4)
+        );
+        assert_eq!(
+            parse_model_stem("upscayl-lite-4x"),
+            ("upscayl-lite-4x".into(), 4)
         );
         assert_eq!(parse_model_stem("custom-model"), ("custom-model".into(), 2));
     }
