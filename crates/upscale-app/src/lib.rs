@@ -230,6 +230,7 @@ pub fn run() {
             commands::cancel_job,
             commands::reveal_path,
             commands::open_path,
+            commands::open_external_url,
         ]);
 
     builder

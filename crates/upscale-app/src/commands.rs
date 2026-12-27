@@ -342,6 +342,16 @@ pub fn reveal_path(file_path: String) -> Value {
     json!({ "ok": reveal_impl(&file_path) })
 }
 
+/// Opens a validated `https://` URL in the system default browser.
+#[tauri::command]
+pub fn open_external_url(url: String) -> Value {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://") || trimmed.len() > 2048 {
+        return json!({ "ok": false });
+    }
+    json!({ "ok": open_impl(trimmed) })
+}
+
 /// Opens a file with the system default application.
 #[tauri::command]
 pub fn open_path(file_path: String) -> Value {

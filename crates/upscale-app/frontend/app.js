@@ -67,6 +67,11 @@
     aiModelSelect: $('aiModelSelect'),
     openModelsDirBtn: $('openModelsDirBtn'),
     refreshModelsBtn: $('refreshModelsBtn'),
+    modelGuideBtn: $('modelGuideBtn'),
+    modelsModal: $('modelsModal'),
+    modelsGuideList: $('modelsGuideList'),
+    modalOpenModelsDirBtn: $('modalOpenModelsDirBtn'),
+    modalRefreshModelsBtn: $('modalRefreshModelsBtn'),
     aiHint: $('aiHint'),
     aiHintText: $('aiHintText'),
     notice: $('notice'),
@@ -597,6 +602,125 @@
     }
   }
 
+  const RECOMMENDED_MODELS = [
+    {
+      id: 'realesr-animevideov3',
+      name: 'Real-ESRGAN Fast',
+      scale: '2×',
+      size: '~1.3 MB',
+      gpuFa: 'هر GPU یا CPU کم‌مصرف',
+      gpuEn: 'Any GPU / CPU Eco',
+      descFa: 'مدل داخلی پیش‌فرض؛ فوق‌العاده سریع و پایدار برای ویدیو با کمترین مصرف رم.',
+      descEn: 'Built-in default; ultra-fast with strong temporal stability and minimal RAM.',
+      builtin: true,
+    },
+    {
+      id: 'upscayl-lite-4x',
+      name: 'Upscayl Lite',
+      scale: '4×',
+      size: '~2.4 MB',
+      gpuFa: 'گرافیک ۲ گیگ+',
+      gpuEn: '2 GB+ GPU',
+      descFa: 'بهترین ارتقای سبک ۴× برای ویدیوهای روزمره؛ شارپ‌تر از ۲× با مصرف کم VRAM.',
+      descEn: 'Best lightweight 4× upgrade for everyday footage; sharper than 2× with low VRAM.',
+      binUrl: 'https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/upscayl-lite-4x.bin',
+      paramUrl: 'https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/upscayl-lite-4x.param',
+    },
+    {
+      id: 'digital-art-4x',
+      name: 'Digital Art / Anime',
+      scale: '4×',
+      size: '~8.9 MB',
+      gpuFa: 'گرافیک ۴ گیگ+',
+      gpuEn: '4 GB+ GPU',
+      descFa: 'خطوط تمیز و رنگ‌های یکدست برای انیمه، انیمیشن، رندرهای ۲D/۳D و ضبط صفحه‌نمایش.',
+      descEn: 'Crisp lines & clean flat colors for anime, cartoons, 2D/3D renders & screen recordings.',
+      binUrl: 'https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/digital-art-4x.bin',
+      paramUrl: 'https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/digital-art-4x.param',
+    },
+    {
+      id: 'ultrasharp-4x',
+      name: '4x-UltraSharp',
+      scale: '4×',
+      size: '~33.5 MB',
+      gpuFa: 'RTX 3060 / ۶ گیگ+',
+      gpuEn: 'RTX 3060 / 6 GB+',
+      descFa: 'حداکثر شارپنس و بازسازی بافت‌های ریز در ویدیوهای واقعی (چهره، پارچه، معماری).',
+      descEn: 'Maximum sharpness & fine texture reconstruction on live-action footage.',
+      binUrl: 'https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/ultrasharp-4x.bin',
+      paramUrl: 'https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/ultrasharp-4x.param',
+    },
+    {
+      id: 'remacri-4x',
+      name: '4x-Remacri Filmic',
+      scale: '4×',
+      size: '~33.5 MB',
+      gpuFa: 'RTX 3060 / ۶ گیگ+',
+      gpuEn: 'RTX 3060 / 6 GB+',
+      descFa: 'بافت طبیعی و سینمایی بدون تیزشدگی مصنوعی؛ عالی برای فیلم‌های قدیمی و فشرده.',
+      descEn: 'Natural filmic detail without over-sharpening; great for old movies & compressed clips.',
+      binUrl: 'https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/remacri-4x.bin',
+      paramUrl: 'https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/remacri-4x.param',
+    },
+    {
+      id: 'high-fidelity-4x',
+      name: 'High-Fidelity Photo',
+      scale: '4×',
+      size: '~33.5 MB',
+      gpuFa: 'RTX 3060 / ۶ گیگ+',
+      gpuEn: 'RTX 3060 / 6 GB+',
+      descFa: 'بازسازی واقع‌گرایانه برای ویدیوهای دوربین کم‌نور، نویزدار یا کمی تار.',
+      descEn: 'Photorealistic restoration for noisy, low-light, or soft camera footage.',
+      binUrl: 'https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/high-fidelity-4x.bin',
+      paramUrl: 'https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/high-fidelity-4x.param',
+    },
+  ];
+
+  function renderModelGuide() {
+    if (!el.modelsGuideList) return;
+    const isEn = i18n.getLang() === 'en';
+    const installedIds = new Set((state.aiModels || []).map((m) => m.id));
+    el.modelsGuideList.innerHTML = RECOMMENDED_MODELS.map((m) => {
+      const installed = m.builtin || installedIds.has(m.id);
+      const statusBadge = m.builtin
+        ? `<span class="badge badge-teal">${escapeHtml(t('modelGuideBuiltin'))}</span>`
+        : (installed ? `<span class="badge badge-teal">${escapeHtml(t('modelGuideInstalled'))}</span>` : '');
+      const actions = m.builtin
+        ? ''
+        : `<div class="model-card-actions">
+            <button type="button" class="btn ghost xs" data-open-url="${escapeHtml(m.binUrl)}">${escapeHtml(t('modelGuideDownloadBin'))}</button>
+            <button type="button" class="btn ghost xs" data-open-url="${escapeHtml(m.paramUrl)}">${escapeHtml(t('modelGuideDownloadParam'))}</button>
+          </div>`;
+      return `<article class="model-card ${installed ? 'installed' : ''}">
+        <div class="model-card-head">
+          <span class="model-card-title">${escapeHtml(m.name)}</span>
+          <span class="model-card-badges">
+            <span class="badge badge-violet">${escapeHtml(m.scale)}</span>
+            ${statusBadge}
+          </span>
+        </div>
+        <div class="model-card-meta">
+          <span><bdi>${escapeHtml(m.size)}</bdi></span>
+          <span>•</span>
+          <span>${escapeHtml(isEn ? m.gpuEn : m.gpuFa)}</span>
+        </div>
+        <p class="model-card-desc">${escapeHtml(isEn ? m.descEn : m.descFa)}</p>
+        ${actions}
+      </article>`;
+    }).join('');
+  }
+
+  function openModelGuide() {
+    if (!el.modelsModal) return;
+    renderModelGuide();
+    el.modelsModal.classList.remove('hidden');
+  }
+
+  function closeModelGuide() {
+    if (!el.modelsModal) return;
+    el.modelsModal.classList.add('hidden');
+  }
+
   async function refreshAiModels() {
     if (typeof window.ups.listAiModels !== 'function') {
       renderAiModels();
@@ -609,6 +733,9 @@
       }
     } catch (_) { /* ignore */ }
     renderAiModels();
+    if (el.modelsModal && !el.modelsModal.classList.contains('hidden')) {
+      renderModelGuide();
+    }
   }
 
   function isSoftwareGpuNames(names) {
@@ -1444,6 +1571,29 @@
     if (el.refreshModelsBtn) {
       el.refreshModelsBtn.addEventListener('click', () => refreshAiModels());
     }
+    if (el.modelGuideBtn) {
+      el.modelGuideBtn.addEventListener('click', openModelGuide);
+    }
+    if (el.modalOpenModelsDirBtn) {
+      el.modalOpenModelsDirBtn.addEventListener('click', () => {
+        if (typeof window.ups.openModelsDir === 'function') window.ups.openModelsDir();
+      });
+    }
+    if (el.modalRefreshModelsBtn) {
+      el.modalRefreshModelsBtn.addEventListener('click', () => refreshAiModels());
+    }
+    if (el.modelsModal) {
+      el.modelsModal.addEventListener('click', (e) => {
+        if (e.target.closest('[data-close-models]')) {
+          closeModelGuide();
+          return;
+        }
+        const dl = e.target.closest('[data-open-url]');
+        if (dl && dl.dataset.openUrl && typeof window.ups.openUrl === 'function') {
+          window.ups.openUrl(dl.dataset.openUrl);
+        }
+      });
+    }
     if (el.cmpZoomGroup) {
       el.cmpZoomGroup.addEventListener('click', (e) => {
         const btn = e.target.closest('.zoom-btn');
@@ -1514,7 +1664,10 @@
       if (e.target.closest('[data-close]')) closeCompare();
     });
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && state.compare.open) closeCompare();
+      if (e.key === 'Escape') {
+        if (state.compare.open) closeCompare();
+        if (el.modelsModal && !el.modelsModal.classList.contains('hidden')) closeModelGuide();
+      }
     });
     bindCompareEvents();
 

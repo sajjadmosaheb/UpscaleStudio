@@ -245,6 +245,9 @@ function mockInitScript(opts) {
           return { userModelsDir: '/tmp/models', models: m.aiModels };
         case 'open_models_dir':
           return { ok: true, path: '/tmp/models' };
+        case 'open_external_url':
+          m.openedUrls = (m.openedUrls || []).concat([args && args.url]);
+          return { ok: true };
         case 'get_settings':
           return Object.assign({}, m.settings);
         case 'save_settings':
@@ -951,8 +954,22 @@ async function testV11Features(browser, baseUrl) {
     const subAfterSeek = await page.textContent('#compareSub');
     assert.ok(subAfterSeek.includes('۳') || subAfterSeek.includes('3'), 'seek updated compareSub: ' + subAfterSeek);
     await page.keyboard.press('Escape');
+    // 6. v1.2 Model Guide modal (cards, download link, Escape)
+    await page.click('#modelGuideBtn');
+    await page.waitForTimeout(380);
+    assert.strictEqual(await page.isVisible('#modelsModal'), true, 'model guide modal visible');
+    const cardCount = await page.locator('#modelsGuideList .model-card').count();
+    assert.strictEqual(cardCount, 6, 'expected 6 recommended model cards');
+    await shot(page, '15-model-guide.png');
+    await page.locator('#modelsGuideList [data-open-url]').first().click();
+    await page.waitForTimeout(100);
+    const openedUrls = await page.evaluate(() => window.__mock.openedUrls || []);
+    assert.ok(openedUrls.length >= 1 && openedUrls[0].startsWith('https://'), 'download url opened');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(100);
+    assert.strictEqual(await page.isVisible('#modelsModal'), false, 'model guide closed on Escape');
     assert.deepStrictEqual(errors, [], 'v1.1/v1.2 console errors: ' + errors.join(' | '));
-    record('v1.2 کدک H.265/AV1 + انتخاب مدل AI ماژولار + مقایسه ۲.۰ (زوم ۲×/۴× و انتخاب ثانیه فریم)', true);
+    record('v1.2 کدک H.265/AV1 + انتخاب مدل AI ماژولار + راهنمای مدل‌ها + مقایسه ۲.۰ (زوم ۲×/۴× و انتخاب ثانیه فریم)', true);
   } finally {
     await context.close();
   }

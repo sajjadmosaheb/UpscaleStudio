@@ -213,6 +213,7 @@
                 </select>
                 <button type="button" class="btn ghost xs" id="openModelsDirBtn" data-i18n="aiModelFolderBtn">پوشهٔ مدل‌ها</button>
                 <button type="button" class="btn ghost xs" id="refreshModelsBtn" data-i18n="aiModelRefreshBtn">بروزرسانی</button>
+                <button type="button" class="btn ghost xs model-guide-btn" id="modelGuideBtn" data-i18n="aiModelGuideBtn">راهنمای مدل‌ها</button>
               </div>
             </div>
             <p class="hint warn" id="aiHint" aria-live="polite">
@@ -349,6 +350,27 @@
         </div>
       </div>
       <p class="modal-foot" data-i18n="compareFoot">خط جداکننده را بکشید (یا با کلیدهای جهت‌دار جابه‌جا کنید) — سمت چپ: ویدیوی اصلی (مقیاس ساده) · سمت راست: خروجی نهایی ارتقایافته</p>
+    </div>
+  </div>
+
+  <!-- مودال راهنمای مدل‌های AI -->
+  <div class="modal hidden" id="modelsModal" role="dialog" aria-modal="true" aria-labelledby="modelGuideTitle">
+    <div class="modal-backdrop" data-close-models></div>
+    <div class="modal-card models-modal-card">
+      <div class="modal-head">
+        <div>
+          <h3 id="modelGuideTitle" data-i18n="modelGuideTitle">راهنمای مدل‌های آفلاین AI</h3>
+          <p class="modal-sub" data-i18n="modelGuideSub">هر دو فایل .bin و .param مدل دلخواه را دانلود کرده، داخل پوشهٔ مدل‌ها کپی کنید و «بروزرسانی» را بزنید.</p>
+        </div>
+        <button class="icon-btn" type="button" data-close-models aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div class="models-grid" id="modelsGuideList"></div>
+      <div class="models-modal-foot">
+        <button type="button" class="btn ghost sm" id="modalOpenModelsDirBtn" data-i18n="aiModelFolderBtn">پوشهٔ مدل‌ها</button>
+        <button type="button" class="btn ghost sm" id="modalRefreshModelsBtn" data-i18n="aiModelRefreshBtn">بروزرسانی</button>
+      </div>
     </div>
   </div>
 

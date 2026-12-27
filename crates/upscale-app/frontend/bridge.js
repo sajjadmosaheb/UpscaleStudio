@@ -79,6 +79,7 @@
     cancel: () => invoke('cancel_job'),
     reveal: (filePath) => invoke('reveal_path', { filePath }),
     open: (filePath) => invoke('open_path', { filePath }),
+    openUrl: (url) => invoke('open_external_url', { url }),
     getAppInfo: () => invoke('get_app_info'),
     onProgress: (cb) => subscribe('job:progress', cb),
     onDone: (cb) => subscribe('job:done', cb),
