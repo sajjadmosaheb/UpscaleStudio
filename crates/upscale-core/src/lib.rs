@@ -22,17 +22,19 @@ pub mod tools;
 pub use error::{CoreError, CoreResult};
 pub use filters::{
     ai_batch_limit, ai_fast_model, ai_resource_plan, build_ai_encode_filter, build_fast_filter,
-    build_output_name, choose_audio_strategy, choose_encode_settings, clamp_percent,
-    compute_output_size, etas_from_speed, extract_ai_progress_updates, extract_progress_updates,
-    is_software_gpu, normalize_ai_jobs, normalize_ai_tile, normalize_rotation,
-    normalize_target_height, normalize_trim, parse_ai_gpu_lines, parse_ai_resource, parse_ratio,
-    percent_from_time, pick_preview_time, AiModelSpec, AiResource, AudioMode, AudioStrategy,
-    EncodeSettings, FfmpegProgress, FilterOutput, OutputDims, ProgressParse, Quality, RunMode,
-    TrimRange, VideoCodec, AI_BATCH_SIZE, AI_FIRST_BATCH, AI_JOBS_DEFAULT, TARGET_HEIGHTS,
+    build_output_name, build_smart_filter, choose_audio_strategy, choose_encode_settings,
+    clamp_percent, compute_output_size, etas_from_speed, extract_ai_progress_updates,
+    extract_progress_updates, is_software_gpu, normalize_ai_jobs, normalize_ai_tile,
+    normalize_rotation, normalize_target_height, normalize_trim, parse_ai_gpu_lines,
+    parse_ai_resource, parse_ratio, percent_from_time, pick_preview_time, AiModelSpec, AiResource,
+    AudioMode, AudioStrategy, EncodeSettings, FfmpegProgress, FilterOutput, OutputDims,
+    ProgressParse, Quality, RunMode, TrimRange, VideoCodec, AI_BATCH_SIZE, AI_FIRST_BATCH,
+    AI_JOBS_DEFAULT, TARGET_HEIGHTS,
 };
 pub use hardware::{detect_hardware, HardwareCapabilities, HwEncoder};
 pub use models::{
-    discover_ai_models, parse_model_stem, resolve_ai_model, user_models_dir, AiModelEntry,
+    discover_ai_models, download_curated_model, find_curated_model, parse_model_stem,
+    resolve_ai_model, user_models_dir, AiModelEntry, CuratedModel, CURATED_MODELS,
     DEFAULT_AI_MODEL,
 };
 pub use probe::{format_fps, parse_fraction, parse_probe, probe_video, VideoInfo};

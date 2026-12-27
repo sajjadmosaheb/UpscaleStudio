@@ -1029,3 +1029,25 @@ fn fast_mode_h265_codec_produces_valid_hevc_output() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn smart_middle_mode_produces_valid_1080p_output() {
+    let tools = require_tools();
+    let _guard = env_guard();
+    clear_test_env();
+    let dir = work_dir("smart-mode");
+    let clip = make_ai_clip(&tools, &dir);
+    let rec = Recorded::new(&tools);
+
+    let mut job_opts = opts(&clip, "smart");
+    job_opts.hw_encode = Some(false);
+    let result = rec.start(job_opts);
+    assert_eq!(result["status"], "done", "smart result: {result}");
+    assert_eq!(result["mode"], "smart");
+    assert_eq!(result["outWidth"], 1920);
+    assert_eq!(result["outHeight"], 1080);
+    let output = result["outputPath"].as_str().unwrap();
+    assert!(Path::new(output).is_file());
+
+    let _ = fs::remove_dir_all(&dir);
+}

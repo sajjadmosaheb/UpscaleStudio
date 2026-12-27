@@ -220,6 +220,7 @@ pub fn run() {
             commands::save_settings,
             commands::detect_hardware,
             commands::list_ai_models,
+            commands::download_ai_model,
             commands::open_models_dir,
             commands::pick_file,
             commands::pick_files,

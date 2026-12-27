@@ -108,6 +108,7 @@ pub fn sanitize(input: Option<&Value>) -> Settings {
     if let Some(mode) = obj.get("mode").and_then(Value::as_str) {
         match mode {
             "fast" => s.mode = RunMode::Fast,
+            "smart" => s.mode = RunMode::Smart,
             "ai" => s.mode = RunMode::Ai,
             _ => {}
         }

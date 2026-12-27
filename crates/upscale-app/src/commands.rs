@@ -125,6 +125,61 @@ pub async fn pick_files() -> Value {
     }
 }
 
+/// Downloads both `.bin` and `.param` for a curated AI model directly into the user models folder.
+#[tauri::command]
+pub async fn download_ai_model(
+    state: State<'_, AppState>,
+    model_id: String,
+) -> Result<Value, String> {
+    let user_dir = upscale_core::user_models_dir(&state.paths.data_dir);
+    let tools_dir = state.paths.tools_dir.clone();
+    let log_path = state.paths.log_path.clone();
+    let id_clone = model_id.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        upscale_core::download_curated_model(&id_clone, &user_dir).map(|()| {
+            let models = tools_dir
+                .as_deref()
+                .map(|t| upscale_core::discover_ai_models(t, Some(&user_dir)))
+                .unwrap_or_default();
+            models
+        })
+    })
+    .await
+    .unwrap_or_else(|_| {
+        Err(upscale_core::CoreError::new(
+            "DOWNLOAD_FAILED",
+            "task failed",
+        ))
+    });
+
+    match res {
+        Ok(models) => {
+            log_event(
+                &log_path,
+                "model:downloaded",
+                &json!({ "modelId": model_id }),
+            );
+            Ok(json!({
+                "ok": true,
+                "modelId": model_id,
+                "models": models,
+            }))
+        }
+        Err(err) => {
+            log_event(
+                &log_path,
+                "model:download-error",
+                &json!({ "modelId": model_id, "code": err.code, "detail": truncate_chars(&err.detail, 300) }),
+            );
+            Ok(json!({
+                "ok": false,
+                "error": err.detail,
+                "code": err.code,
+            }))
+        }
+    }
+}
+
 /// Lists discovered built-in and user-added offline AI models.
 #[tauri::command]
 pub fn list_ai_models(state: State<'_, AppState>) -> Value {

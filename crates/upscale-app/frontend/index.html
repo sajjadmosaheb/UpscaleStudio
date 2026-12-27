@@ -92,14 +92,16 @@
           </div>
         </div>
 
-        <!-- صف پردازش دسته‌ای (نمایش هنگام داشتن ۲+ ویدیو) -->
+        <!-- صف پردازش دسته‌ای (نمایش به محض انتخاب اولین ویدیو) -->
         <div id="queuePanel" class="queue-panel hidden">
           <div class="queue-head">
             <div class="queue-title">
               <span data-i18n="queueTitle">صف پردازش دسته‌ای</span>
               <span class="badge badge-teal" id="queueCountBadge">0</span>
+              <span class="queue-hint" id="queueHint" data-i18n="queueHintSingle">برای پردازش چند ویدیو پشت‌سرهم، فایل‌های بیشتری اضافه کنید</span>
             </div>
             <div class="queue-head-actions">
+              <button type="button" class="btn ghost xs queue-add-btn" id="queueAddBtn" data-i18n="addQueueBtn">+ افزودن به صف</button>
               <button type="button" class="btn ghost xs" id="queueClearBtn" data-i18n="queueClearAll">پاک‌سازی صف</button>
             </div>
           </div>
@@ -170,14 +172,23 @@
             </div>
           </div>
 
-          <div class="mode-grid" id="modeGroup" role="radiogroup" aria-label="حالت پردازش">
+          <div class="mode-grid mode-grid-3" id="modeGroup" role="radiogroup" aria-label="حالت پردازش">
             <button type="button" class="mode-option" data-mode="fast" role="radio">
               <span class="mode-icon icon-fast" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/></svg>
               </span>
               <span class="mode-body">
-                <span class="mode-title"><span data-i18n="modeFastTitle">بهبود سریع فیلتری (بدون هوش مصنوعی)</span> <span class="badge badge-teal" data-i18n="modeFastBadge">بدون نیاز به GPU</span></span>
-                <span class="mode-desc" data-i18n-html="modeFastDescHtml">پاک‌سازی، مقیاس‌بندی Lanczos و شارپ‌سازی ملایم روی هر سیستم؛ <b>جزئیات جدید نمی‌سازد</b> — برای بازسازی جزئیات از هوش مصنوعی استفاده کنید.</span>
+                <span class="mode-title"><span data-i18n="modeFastTitle">بهبود سریع فیلتری (بدون هوش مصنوعی)</span> <span class="badge badge-teal" data-i18n="modeFastBadge">خیلی سریع</span></span>
+                <span class="mode-desc" data-i18n-html="modeFastDescHtml">حذف بلاک‌های فشرده‌سازی، مقیاس‌بندی Spline36 و شارپ‌سازی شفاف؛ <b>جزئیات جدید نمی‌سازد</b> — فوری روی هر سیستم.</span>
+              </span>
+            </button>
+            <button type="button" class="mode-option" data-mode="smart" role="radio">
+              <span class="mode-icon icon-smart" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M4.93 4.93l2.12 2.12m9.9 9.9l2.12 2.12M2 12h3m14 0h3M4.93 19.07l2.12-2.12m9.9-9.9l2.12-2.12"/></svg>
+              </span>
+              <span class="mode-body">
+                <span class="mode-title"><span data-i18n="modeSmartTitle">بازسازی هوشمند (میانی)</span> <span class="badge badge-indigo" data-i18n="modeSmartBadge">عالی برای CPU / iGPU</span></span>
+                <span class="mode-desc" data-i18n="modeSmartDesc">حذف نویز زمانی چندفریمی، حذف بلاک قوی و شارپ‌سازی لبه‌محور — کیفیت بسیار بالاتر از حالت سریع و ۱۵× سریع‌تر از AI روی لپ‌تاپ.</span>
               </span>
             </button>
             <button type="button" class="mode-option" data-mode="ai" role="radio">
@@ -185,8 +196,8 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
               </span>
               <span class="mode-body">
-                <span class="mode-title"><span data-i18n="modeAiTitle">هوش مصنوعی Real-ESRGAN</span> <span class="badge badge-violet" data-i18n="modeAiBadge">اختیاری</span></span>
-                <span class="mode-desc" data-i18n="modeAiDesc">بازسازی جزئیات و بافت‌ها با شبکه عصبی روی GPU — کیفیت چشمگیر برای کلیپ‌های کوتاه، کندتر از حالت سریع</span>
+                <span class="mode-title"><span data-i18n="modeAiTitle">هوش مصنوعی Real-ESRGAN</span> <span class="badge badge-violet" data-i18n="modeAiBadge">حرفه‌ای · GPU</span></span>
+                <span class="mode-desc" data-i18n="modeAiDesc">بازسازی جزئیات و بافت‌ها با شبکه عصبی — حداکثر کیفیت برای گرافیک مجزا یا کلیپ‌های کوتاه.</span>
               </span>
             </button>
           </div>

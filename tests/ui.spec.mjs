@@ -245,6 +245,14 @@ function mockInitScript(opts) {
           return { userModelsDir: '/tmp/models', models: m.aiModels };
         case 'open_models_dir':
           return { ok: true, path: '/tmp/models' };
+        case 'download_ai_model': {
+          const mid = args && args.modelId;
+          m.downloadedModels = (m.downloadedModels || []).concat([mid]);
+          if (mid && !m.aiModels.some((x) => x.id === mid)) {
+            m.aiModels.push({ id: mid, label: mid + ' (Custom ×4)', scale: 4, builtin: false });
+          }
+          return { ok: true, modelId: mid, models: m.aiModels.slice() };
+        }
         case 'open_external_url':
           m.openedUrls = (m.openedUrls || []).concat([args && args.url]);
           return { ok: true };
@@ -437,7 +445,8 @@ async function testMainFlow(browser, baseUrl) {
     assert.ok(modeText.includes('جزئیات جدید نمی‌سازد'), 'honest description: ' + modeText);
     assert.ok(!modeText.includes('بهترین کیفیت'), 'misleading title must be gone');
     assert.ok(!modeText.includes('سریع و پیشنهادی'), 'misleading badge must be gone');
-    assert.ok(modeText.includes('بدون نیاز به GPU'), 'fast mode GPU note: ' + modeText);
+    assert.ok(modeText.includes('خیلی سریع'), 'fast mode badge: ' + modeText);
+    assert.ok(modeText.includes('بازسازی هوشمند'), 'smart middle mode present: ' + modeText);
     await shot(page, '01-welcome.png');
     record('نمایش اولیه + برچسب صادقانهٔ حالت سریع: «بهبود سریع فیلتری (بدون هوش مصنوعی)» و «جزئیات جدید نمی‌سازد»', true);
 
@@ -954,22 +963,27 @@ async function testV11Features(browser, baseUrl) {
     const subAfterSeek = await page.textContent('#compareSub');
     assert.ok(subAfterSeek.includes('۳') || subAfterSeek.includes('3'), 'seek updated compareSub: ' + subAfterSeek);
     await page.keyboard.press('Escape');
-    // 6. v1.2 Model Guide modal (cards, download link, Escape)
+    // 6. v1.2 Smart middle mode + Direct in-app Model Download + Escape
+    await page.click('#modeGroup .mode-option[data-mode="smart"]');
+    await page.waitForTimeout(100);
+    assert.strictEqual((await getState(page)).settings.mode, 'smart', 'smart mode selected');
+    await page.click('#modeGroup .mode-option[data-mode="ai"]');
     await page.click('#modelGuideBtn');
     await page.waitForTimeout(380);
     assert.strictEqual(await page.isVisible('#modelsModal'), true, 'model guide modal visible');
     const cardCount = await page.locator('#modelsGuideList .model-card').count();
     assert.strictEqual(cardCount, 6, 'expected 6 recommended model cards');
     await shot(page, '15-model-guide.png');
-    await page.locator('#modelsGuideList [data-open-url]').first().click();
-    await page.waitForTimeout(100);
-    const openedUrls = await page.evaluate(() => window.__mock.openedUrls || []);
-    assert.ok(openedUrls.length >= 1 && openedUrls[0].startsWith('https://'), 'download url opened');
+    await page.locator('#modelsGuideList [data-download-model]').first().click();
+    await page.waitForTimeout(150);
+    const dlList = await page.evaluate(() => window.__mock.downloadedModels || []);
+    assert.ok(dlList.length >= 1, 'direct model download invoked');
+    assert.strictEqual((await getState(page)).settings.aiModel, dlList[0], 'downloaded model auto-selected');
     await page.keyboard.press('Escape');
     await page.waitForTimeout(100);
     assert.strictEqual(await page.isVisible('#modelsModal'), false, 'model guide closed on Escape');
     assert.deepStrictEqual(errors, [], 'v1.1/v1.2 console errors: ' + errors.join(' | '));
-    record('v1.2 کدک H.265/AV1 + انتخاب مدل AI ماژولار + راهنمای مدل‌ها + مقایسه ۲.۰ (زوم ۲×/۴× و انتخاب ثانیه فریم)', true);
+    record('v1.2 حالت میانی Smart + دانلود مستقیم مدل در پوشه models + کدک H.265/AV1 + مقایسه ۲.۰', true);
   } finally {
     await context.close();
   }

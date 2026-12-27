@@ -2208,3 +2208,48 @@ body.is-busy .drop-card {
   padding-top: 10px;
   border-top: 1px solid var(--border);
 }
+
+
+/* 3-Mode Grid (Fast / Smart CPU-iGPU / Neural AI) + Visible Queue Polish */
+.mode-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 900px) {
+  .mode-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.icon-smart {
+  background: rgba(99, 102, 241, 0.16);
+  color: var(--indigo-soft);
+  border-color: rgba(99, 102, 241, 0.35);
+}
+
+.badge-indigo {
+  background: rgba(99, 102, 241, 0.22);
+  color: #c7d2fe;
+  border: 1px solid rgba(99, 102, 241, 0.4);
+}
+
+.queue-hint {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.queue-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.queue-add-btn {
+  border-color: rgba(45, 212, 191, 0.4);
+  color: var(--teal-soft);
+}
+
+.queue-add-btn:hover {
+  background: rgba(45, 212, 191, 0.14);
+}

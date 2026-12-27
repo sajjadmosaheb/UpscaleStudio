@@ -8,11 +8,118 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::error::{CoreError, CoreResult};
+use crate::process::run_simple;
+
 /// Default bundled AI model name.
 pub const DEFAULT_AI_MODEL: &str = "realesr-animevideov3";
+
+/// A curated downloadable NCNN model hosted on official GitHub repositories.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CuratedModel {
+    /// Model identifier & filename stem (e.g. `ultrasharp-4x`).
+    pub id: &'static str,
+    /// Direct HTTPS URL to the `.bin` weights file.
+    pub bin_url: &'static str,
+    /// Direct HTTPS URL to the `.param` architecture file.
+    pub param_url: &'static str,
+}
+
+/// Official curated NCNN models that can be downloaded directly into the user models folder.
+pub const CURATED_MODELS: &[CuratedModel] = &[
+    CuratedModel {
+        id: "upscayl-lite-4x",
+        bin_url: "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/upscayl-lite-4x.bin",
+        param_url: "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/upscayl-lite-4x.param",
+    },
+    CuratedModel {
+        id: "digital-art-4x",
+        bin_url: "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/digital-art-4x.bin",
+        param_url: "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/digital-art-4x.param",
+    },
+    CuratedModel {
+        id: "ultrasharp-4x",
+        bin_url: "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/ultrasharp-4x.bin",
+        param_url: "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/ultrasharp-4x.param",
+    },
+    CuratedModel {
+        id: "remacri-4x",
+        bin_url: "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/remacri-4x.bin",
+        param_url: "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/remacri-4x.param",
+    },
+    CuratedModel {
+        id: "high-fidelity-4x",
+        bin_url: "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/high-fidelity-4x.bin",
+        param_url: "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/high-fidelity-4x.param",
+    },
+];
+
+/// Looks up a curated downloadable model by id.
+pub fn find_curated_model(id: &str) -> Option<&'static CuratedModel> {
+    let needle = id.trim();
+    CURATED_MODELS.iter().find(|m| m.id == needle)
+}
+
+fn download_file_atomic(url: &str, dest: &Path) -> CoreResult<()> {
+    let tmp = dest.with_extension("download.tmp");
+    let _ = fs::remove_file(&tmp);
+    let curl = if cfg!(windows) { "curl.exe" } else { "curl" };
+    let args: Vec<String> = vec![
+        "-fSL".into(),
+        "--retry".into(),
+        "2".into(),
+        "--connect-timeout".into(),
+        "15".into(),
+        "-o".into(),
+        tmp.to_string_lossy().into_owned(),
+        url.into(),
+    ];
+    let res = run_simple(Path::new(curl), &args, None, Some(Duration::from_secs(300)));
+    if res.code != 0 {
+        let _ = fs::remove_file(&tmp);
+        return Err(CoreError::new(
+            "DOWNLOAD_FAILED",
+            if res.stderr.trim().is_empty() {
+                format!("curl exited with code {}", res.code)
+            } else {
+                res.stderr.trim().to_string()
+            },
+        ));
+    }
+    let size = fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
+    if size < 100 {
+        let _ = fs::remove_file(&tmp);
+        return Err(CoreError::new(
+            "DOWNLOAD_FAILED",
+            "downloaded file is empty",
+        ));
+    }
+    fs::rename(&tmp, dest).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        CoreError::new("DOWNLOAD_FAILED", format!("rename failed: {e}"))
+    })?;
+    Ok(())
+}
+
+/// Downloads both `.param` and `.bin` files for a curated model atomically into `dest_dir`.
+pub fn download_curated_model(id: &str, dest_dir: &Path) -> CoreResult<()> {
+    let model = find_curated_model(id)
+        .ok_or_else(|| CoreError::new("UNKNOWN_MODEL", format!("unknown model: {id}")))?;
+    fs::create_dir_all(dest_dir)
+        .map_err(|e| CoreError::new("DOWNLOAD_FAILED", format!("create dir failed: {e}")))?;
+    let param_dest = dest_dir.join(format!("{}.param", model.id));
+    let bin_dest = dest_dir.join(format!("{}.bin", model.id));
+    download_file_atomic(model.param_url, &param_dest)?;
+    if let Err(err) = download_file_atomic(model.bin_url, &bin_dest) {
+        let _ = fs::remove_file(&param_dest);
+        return Err(err);
+    }
+    Ok(())
+}
 
 /// A discovered local NCNN super-resolution model.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

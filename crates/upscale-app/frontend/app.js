@@ -49,6 +49,8 @@
     addQueueBtn: $('addQueueBtn'),
     queuePanel: $('queuePanel'),
     queueCountBadge: $('queueCountBadge'),
+    queueHint: $('queueHint'),
+    queueAddBtn: $('queueAddBtn'),
     queueClearBtn: $('queueClearBtn'),
     queueList: $('queueList'),
     compareBtn: $('compareBtn'),
@@ -154,7 +156,9 @@
   }
 
   function modeLabel(m) {
-    return m === 'ai' ? t('modeAiTitle') : t('modeFastTitle');
+    if (m === 'ai') return t('modeAiTitle');
+    if (m === 'smart') return t('modeSmartTitle');
+    return t('modeFastTitle');
   }
 
   function escapeHtml(s) {
@@ -499,12 +503,15 @@
 
   function renderQueue() {
     if (!el.queuePanel || !el.queueList) return;
-    const isBatch = state.queue.length > 1;
-    el.queuePanel.classList.toggle('hidden', !isBatch);
-    if (!isBatch) return;
+    const hasItems = state.queue.length >= 1;
+    el.queuePanel.classList.toggle('hidden', !hasItems);
+    if (!hasItems) return;
 
     if (el.queueCountBadge) {
       el.queueCountBadge.textContent = fmtNum(state.queue.length);
+    }
+    if (el.queueHint) {
+      el.queueHint.classList.toggle('hidden', state.queue.length > 1);
     }
     el.queueList.innerHTML = state.queue
       .map((item, idx) => {
@@ -676,20 +683,24 @@
     },
   ];
 
+  const downloadingModels = new Set();
+
   function renderModelGuide() {
     if (!el.modelsGuideList) return;
     const isEn = i18n.getLang() === 'en';
     const installedIds = new Set((state.aiModels || []).map((m) => m.id));
     el.modelsGuideList.innerHTML = RECOMMENDED_MODELS.map((m) => {
       const installed = m.builtin || installedIds.has(m.id);
+      const isBusy = downloadingModels.has(m.id);
       const statusBadge = m.builtin
         ? `<span class="badge badge-teal">${escapeHtml(t('modelGuideBuiltin'))}</span>`
         : (installed ? `<span class="badge badge-teal">${escapeHtml(t('modelGuideInstalled'))}</span>` : '');
-      const actions = m.builtin
+      const actions = m.builtin || installed
         ? ''
         : `<div class="model-card-actions">
-            <button type="button" class="btn ghost xs" data-open-url="${escapeHtml(m.binUrl)}">${escapeHtml(t('modelGuideDownloadBin'))}</button>
-            <button type="button" class="btn ghost xs" data-open-url="${escapeHtml(m.paramUrl)}">${escapeHtml(t('modelGuideDownloadParam'))}</button>
+            <button type="button" class="btn primary xs" data-download-model="${escapeHtml(m.id)}" ${isBusy ? 'disabled' : ''}>
+              ${escapeHtml(isBusy ? t('modelGuideDownloading') : t('modelGuideDownloadBtn'))}
+            </button>
           </div>`;
       return `<article class="model-card ${installed ? 'installed' : ''}">
         <div class="model-card-head">
@@ -708,6 +719,37 @@
         ${actions}
       </article>`;
     }).join('');
+  }
+
+  async function downloadRecommendedModel(modelId) {
+    if (!modelId || downloadingModels.has(modelId)) return;
+    const spec = RECOMMENDED_MODELS.find((m) => m.id === modelId);
+    if (typeof window.ups.downloadAiModel !== 'function') return;
+    downloadingModels.add(modelId);
+    renderModelGuide();
+    let res;
+    try {
+      res = await window.ups.downloadAiModel(modelId);
+    } catch (err) {
+      res = { ok: false, error: String(err || 'download error') };
+    }
+    downloadingModels.delete(modelId);
+    if (res && res.ok) {
+      if (Array.isArray(res.models) && res.models.length) {
+        state.aiModels = res.models;
+      } else {
+        await refreshAiModels();
+      }
+      state.settings.aiModel = modelId;
+      renderAiModels();
+      applySettingsToUI();
+      persistSettings();
+      renderModelGuide();
+      toast(t('modelDownloadDone', spec ? spec.name : modelId), 'success', 5000);
+    } else {
+      renderModelGuide();
+      toast(t('modelDownloadFail', (res && res.error) || 'error'), 'error', 6000);
+    }
   }
 
   function openModelGuide() {
@@ -1271,7 +1313,9 @@
     chips.push(
       result.mode === 'ai'
         ? `<span class="chip violet">${escapeHtml(modeLabel('ai'))}</span>`
-        : `<span class="chip">${escapeHtml(modeLabel('fast'))}</span>`
+        : result.mode === 'smart'
+          ? `<span class="chip teal">${escapeHtml(modeLabel('smart'))}</span>`
+          : `<span class="chip">${escapeHtml(modeLabel('fast'))}</span>`
     );
     if (result.encoderUsed) {
       const encLabel = ENCODER_LABELS[result.encoderUsed] || result.encoderUsed;
@@ -1476,6 +1520,9 @@
     if (el.addQueueBtn) {
       el.addQueueBtn.addEventListener('click', () => pickFile(true));
     }
+    if (el.queueAddBtn) {
+      el.queueAddBtn.addEventListener('click', () => pickFile(true));
+    }
     if (el.queueClearBtn) {
       el.queueClearBtn.addEventListener('click', () => {
         if (state.status === 'busy') return;
@@ -1588,9 +1635,9 @@
           closeModelGuide();
           return;
         }
-        const dl = e.target.closest('[data-open-url]');
-        if (dl && dl.dataset.openUrl && typeof window.ups.openUrl === 'function') {
-          window.ups.openUrl(dl.dataset.openUrl);
+        const dlBtn = e.target.closest('[data-download-model]');
+        if (dlBtn && dlBtn.dataset.downloadModel) {
+          downloadRecommendedModel(dlBtn.dataset.downloadModel);
         }
       });
     }

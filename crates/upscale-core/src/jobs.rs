@@ -26,11 +26,11 @@ use serde_json::{json, Value};
 use crate::error::{CoreError, CoreResult};
 use crate::filters::{
     ai_batch_limit, ai_resource_plan, build_ai_encode_filter, build_fast_filter, build_output_name,
-    choose_audio_strategy, choose_encode_settings, clamp_percent, etas_from_speed,
-    extract_ai_progress_updates, extract_progress_updates, normalize_ai_jobs, normalize_ai_tile,
-    normalize_target_height, normalize_trim, parse_ai_gpu_lines, parse_ai_resource,
-    percent_from_time, AiResource, EncodeSettings, TrimRange, VideoCodec, AI_FIRST_BATCH,
-    AI_JOBS_DEFAULT,
+    build_smart_filter, choose_audio_strategy, choose_encode_settings, clamp_percent,
+    etas_from_speed, extract_ai_progress_updates, extract_progress_updates, normalize_ai_jobs,
+    normalize_ai_tile, normalize_target_height, normalize_trim, parse_ai_gpu_lines,
+    parse_ai_resource, percent_from_time, AiResource, EncodeSettings, TrimRange, VideoCodec,
+    AI_FIRST_BATCH, AI_JOBS_DEFAULT,
 };
 use crate::hardware::{probe_hw_encoders, HwEncoder};
 use crate::models::resolve_ai_model;
@@ -71,12 +71,12 @@ pub struct JobOptions {
 }
 
 impl JobOptions {
-    /// Normalized mode string (`"ai"` or `"fast"`).
+    /// Normalized mode string (`"ai"`, `"smart"`, or `"fast"`).
     pub fn normalized_mode(&self) -> &'static str {
-        if self.mode.as_deref() == Some("ai") {
-            "ai"
-        } else {
-            "fast"
+        match self.mode.as_deref() {
+            Some("ai") => "ai",
+            Some("smart") => "smart",
+            _ => "fast",
         }
     }
 
@@ -560,12 +560,14 @@ impl JobManager {
                         "mode": "fast",
                         "fallback": true,
                     }));
-                    self.run_fast(&ctx, true)?
+                    self.run_fast(&ctx, false, true)?
                 }
                 Err(err) => return Err(err),
             }
+        } else if mode == "smart" {
+            self.run_fast(&ctx, true, false)?
         } else {
-            self.run_fast(&ctx, false)?
+            self.run_fast(&ctx, false, false)?
         };
 
         if job.shared.is_cancelled() {
@@ -579,10 +581,11 @@ impl JobManager {
     /* Fast mode                                                        */
     /* ---------------------------------------------------------------- */
 
-    fn run_fast(&self, ctx: &JobContext, fallback: bool) -> CoreResult<JobOutcome> {
+    fn run_fast(&self, ctx: &JobContext, smart: bool, fallback: bool) -> CoreResult<JobOutcome> {
         if ctx.shared.is_cancelled() {
             return Err(CoreError::cancelled());
         }
+        let mode_str = if smart { "smart" } else { "fast" };
         let enc = choose_encode_settings(ctx.quality.as_deref());
         let audio = if ctx.trim.is_some() && ctx.info.has_audio {
             // Re-encode audio when trimming to avoid keyframe cut drift.
@@ -590,13 +593,23 @@ impl JobManager {
         } else {
             choose_audio_strategy(ctx.info.audio_codec.as_deref())
         };
-        let out = build_fast_filter(
-            ctx.info.width,
-            ctx.info.height,
-            &ctx.info.sar,
-            f64::from(ctx.info.rotation),
-            ctx.target_height,
-        )?;
+        let out = if smart {
+            build_smart_filter(
+                ctx.info.width,
+                ctx.info.height,
+                &ctx.info.sar,
+                f64::from(ctx.info.rotation),
+                ctx.target_height,
+            )?
+        } else {
+            build_fast_filter(
+                ctx.info.width,
+                ctx.info.height,
+                &ctx.info.sar,
+                f64::from(ctx.info.rotation),
+                ctx.target_height,
+            )?
+        };
         let out_path = build_output_name(Path::new(&ctx.input_path), ctx.target_height, |p| {
             p.exists()
         });
@@ -636,7 +649,7 @@ impl JobManager {
                         "stage": "encode",
                         "speed": update.speed,
                         "etaSeconds": eta,
-                        "mode": "fast",
+                        "mode": mode_str,
                     }));
                 }
             };
@@ -698,7 +711,7 @@ impl JobManager {
             out_height: out.out_height,
             size_bytes,
             elapsed_ms: ctx.started.elapsed().as_millis() as u64,
-            mode: "fast",
+            mode: mode_str,
             target_height: ctx.target_height,
             quality: enc.quality.as_str(),
             fallback,

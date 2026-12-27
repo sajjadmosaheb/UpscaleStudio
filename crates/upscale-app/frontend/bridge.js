@@ -69,6 +69,7 @@
     saveSettings: (s) => invoke('save_settings', { settings: s }),
     detectHardware: () => invoke('detect_hardware'),
     listAiModels: () => invoke('list_ai_models'),
+    downloadAiModel: (modelId) => invoke('download_ai_model', { modelId }),
     openModelsDir: () => invoke('open_models_dir'),
     pickFile: () => invoke('pick_file'),
     pickFiles: () => invoke('pick_files'),
