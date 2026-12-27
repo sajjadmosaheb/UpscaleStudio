@@ -39,6 +39,7 @@
 }
 
 :root {
+  color-scheme: dark;
   --bg: #060913;
   --bg-2: #0b1122;
   --card: rgba(255, 255, 255, 0.045);
@@ -1929,8 +1930,16 @@ body.is-busy .drop-card {
 [dir="ltr"] .mode-desc,
 [dir="ltr"] .summary,
 [dir="ltr"] .file-meta,
-[dir="ltr"] .brand-text {
+[dir="ltr"] .file-name,
+[dir="ltr"] .done-text,
+[dir="ltr"] .done-text p,
+[dir="ltr"] .brand-text,
+[dir="ltr"] .brand-text h1 {
   text-align: left;
+}
+
+[dir="ltr"] .percent {
+  text-align: right;
 }
 
 
@@ -1994,19 +2003,37 @@ body.is-busy .drop-card {
 }
 
 .model-select {
-  background: rgba(10, 16, 34, 0.9);
-  color: var(--text);
+  appearance: none;
+  -webkit-appearance: none;
+  color-scheme: dark;
+  background-color: #0e162e;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2397a3c2' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: left 10px center;
+  color: #eef2ff;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
-  padding: 4px 10px;
+  padding: 5px 12px 5px 30px;
   font-family: inherit;
   font-size: 12.5px;
-  min-width: 210px;
+  min-width: 220px;
+  cursor: pointer;
   outline: none;
+}
+
+[dir="ltr"] .model-select {
+  background-position: right 10px center;
+  padding: 5px 30px 5px 12px;
+}
+
+.model-select option {
+  background-color: #0e162e;
+  color: #eef2ff;
 }
 
 .model-select:focus {
   border-color: var(--teal);
+  box-shadow: 0 0 0 2px rgba(45, 212, 191, 0.2);
 }
 
 /* Compare 2.0: Zoom + Frame Scrubber */
