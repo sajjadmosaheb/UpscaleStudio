@@ -83,31 +83,37 @@ upscalestudio-cli input.mp4 --mode fast --res 1080 --json
 
 ### Download & Install
 
-Grab the latest builds from the [**Releases**](https://github.com/sajjadmosaheb/UpscaleStudio/releases/latest) page:
+Grab the latest **`v1.2.0`** builds from the [**Releases**](https://github.com/sajjadmosaheb/UpscaleStudio/releases/latest) page:
 
 #### Linux (`.deb` — Ubuntu 22.04+ / Debian 12+)
 
+Run inside the folder where you downloaded the `.deb` file (e.g. `cd ~/Downloads`):
+
 ```bash
-sudo apt install ./upscalestudio_1.0.1_amd64.deb
+sudo apt install ./upscalestudio_1.2.0_amd64.deb
 upscalestudio
 ```
 
 #### Linux (`.AppImage` — Universal)
 
 ```bash
-chmod +x UpscaleStudio-1.0.1-x86_64.AppImage
-./UpscaleStudio-1.0.1-x86_64.AppImage
+chmod +x UpscaleStudio-1.2.0-x86_64.AppImage
+./UpscaleStudio-1.2.0-x86_64.AppImage
 # If FUSE2 is not installed:
-./UpscaleStudio-1.0.1-x86_64.AppImage --appimage-extract-and-run
+./UpscaleStudio-1.2.0-x86_64.AppImage --appimage-extract-and-run
 ```
 
 > **Tip:** On VMs or unusual GPU drivers with WebKitGTK rendering glitches, launch with `WEBKIT_DISABLE_DMABUF_RENDERER=1 upscalestudio`.
 
 #### Windows (Portable `.zip` — Windows 10 / 11 x64)
 
-1. Download and extract `UpscaleStudio-win32-x64.zip`.
-2. Run `UpscaleStudio.exe` directly — no installer required.
+1. Download and extract `UpscaleStudio-1.2.0-win32-x64.zip`.
+2. Run `UpscaleStudio.exe` directly — no installer required (also includes `upscalestudio-cli.exe`).
 3. Requires the Microsoft WebView2 Runtime (preinstalled on Windows 11 and most Windows 10 systems).
+
+#### Standalone CLI (`Linux` / `Windows` / `macOS Apple Silicon`)
+
+Download `upscalestudio-cli-linux-x64`, `upscalestudio-cli-win32-x64.exe`, or `upscalestudio-cli-macos-arm64` from the [**Releases**](https://github.com/sajjadmosaheb/UpscaleStudio/releases/latest) page.
 
 ---
 
@@ -117,8 +123,10 @@ chmod +x UpscaleStudio-1.0.1-x86_64.AppImage
 UpscaleStudio/
 ├── Cargo.toml                    # Rust workspace (resolver 2)
 ├── crates/
-│   ├── upscale-core/             # Platform-independent Rust core (jobs, ffmpeg, ffprobe, Real-ESRGAN, compare, settings)
-│   └── upscale-app/              # Tauri 2 desktop shell + frontend UI
+│   ├── upscale-core/             # Platform-independent Rust core (jobs, ffmpeg, ffprobe, Real-ESRGAN, hardware, models, compare)
+│   ├── upscale-app/              # Tauri 2 desktop shell + bilingual FA/EN frontend UI
+│   └── upscale-cli/              # Standalone zero-GUI Rust CLI (upscalestudio-cli)
+├── .github/workflows/            # CI & cross-platform release workflows (Linux, Windows, macOS)
 ├── scripts/                      # Build & packaging scripts (.deb, .AppImage, Windows cross-build)
 ├── tests/                        # Playwright UI regression tests
 └── docs/                         # Screenshots & technical notes
@@ -180,21 +188,22 @@ WIN_TOOLS_SRC=/path/to/tools/win32-x64 scripts/build-windows.sh
 
 ### دانلود و نصب
 
-آخرین نسخه آماده اجرا برای لینوکس و ویندوز را از بخش [**Releases**](https://github.com/sajjadmosaheb/UpscaleStudio/releases/latest) دانلود کنید:
+آخرین نسخه آماده اجرا (**`v1.2.0`**) برای لینوکس، ویندوز و CLI مک را از بخش [**Releases**](https://github.com/sajjadmosaheb/UpscaleStudio/releases/latest) دانلود کنید:
 
-- **لینوکس (اوبونتو ۲۲.۰۴ به بالا / دبیان ۱۲ به بالا):** فایل `upscalestudio_1.0.1_amd64.deb` را دانلود و با دستور زیر نصب کنید:
+- **لینوکس (اوبونتو ۲۲.۰۴ به بالا / دبیان ۱۲ به بالا):** فایل `upscalestudio_1.2.0_amd64.deb` را دانلود کرده و در همان پوشه‌ای که فایل ذخیره شده (مثلاً `cd ~/Downloads`) دستور زیر را اجرا کنید:
 
 </div>
 
 ```bash
-sudo apt install ./upscalestudio_1.0.1_amd64.deb
+sudo apt install ./upscalestudio_1.2.0_amd64.deb
 upscalestudio
 ```
 
 <div dir="rtl">
 
-- **لینوکس (نسخه عمومی AppImage):** فایل `UpscaleStudio-1.0.1-x86_64.AppImage` را دانلود کرده، دسترسی اجرا بدهید و اجرا کنید.
-- **ویندوز (۶۴ بیتی پرتابل):** فایل `UpscaleStudio-win32-x64.zip` را استخراج کرده و مستقیماً `UpscaleStudio.exe` را اجرا کنید (بدون نیاز به نصب).
+- **لینوکس (نسخه عمومی AppImage):** فایل `UpscaleStudio-1.2.0-x86_64.AppImage` را دانلود کرده، دسترسی اجرا بدهید و اجرا کنید.
+- **ویندوز (۶۴ بیتی پرتابل):** فایل `UpscaleStudio-1.2.0-win32-x64.zip` را استخراج کرده و مستقیماً `UpscaleStudio.exe` را اجرا کنید (بدون نیاز به نصب؛ شامل `upscalestudio-cli.exe` نیز هست).
+- **نسخه خط فرمان مستقل (`upscalestudio-cli`):** برای لینوکس، ویندوز و macOS Apple Silicon در صفحه Releases قابل دانلود است.
 
 </div>
 
