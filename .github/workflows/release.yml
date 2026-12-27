@@ -24,7 +24,7 @@ jobs:
             target: win32-x64
             cli_name: upscalestudio-cli-win32-x64.exe
             app_bin: target/release/UpscaleStudio.exe
-          - os: macos-14
+          - os: macos-latest
             target: darwin-arm64
             cli_name: upscalestudio-cli-macos-arm64
             app_bin: target/release/UpscaleStudio
@@ -44,12 +44,13 @@ jobs:
         run: |
           cargo build --release -p upscale-cli -p upscale-app
 
-      - name: Stage CLI artifact
+      - name: Stage release artifacts
         shell: bash
         run: |
           mkdir -p release-artifacts
           if [ "${{ runner.os }}" = "Windows" ]; then
             cp target/release/upscalestudio-cli.exe "release-artifacts/${{ matrix.cli_name }}"
+            cp target/release/UpscaleStudio.exe "release-artifacts/UpscaleStudio-win32-x64.exe"
           else
             cp target/release/upscalestudio-cli "release-artifacts/${{ matrix.cli_name }}"
           fi
