@@ -41,6 +41,8 @@ pub struct CompareOptions {
     pub target_height: Option<u32>,
     /// Previously probed input info; probed again when absent or incomplete.
     pub info: Option<VideoInfo>,
+    /// Optional explicit timestamp (seconds) to inspect instead of the default midpoint.
+    pub time_sec: Option<f64>,
 }
 
 /// Result of a compare request; only `ok` and `error` are set on failure.
@@ -55,6 +57,9 @@ pub struct CompareResult {
     /// Timestamp (seconds) of the captured frame.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub time_sec: Option<f64>,
+    /// Common comparable duration (seconds) for the UI scrubber.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_sec: Option<f64>,
     /// Frame width shared by both images.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub width: Option<u32>,
@@ -78,6 +83,7 @@ impl CompareResult {
             ok: false,
             error: Some(code.to_string()),
             time_sec: None,
+            duration_sec: None,
             width: None,
             height: None,
             before: None,
@@ -269,7 +275,16 @@ pub fn make_compare(tools_dir: &Path, opts: &CompareOptions) -> CompareResult {
     } else {
         out_dur
     };
-    let sample_t = pick_preview_time(common_dur);
+    let sample_t = match opts.time_sec {
+        Some(t) if t.is_finite() && t >= 0.0 => {
+            if common_dur > 0.1 {
+                t.min((common_dur - 0.05).max(0.0))
+            } else {
+                0.0
+            }
+        }
+        _ => pick_preview_time(common_dur),
+    };
     let before_filter = format!("scale={width}:{height}:flags=lanczos");
 
     let Ok((_before_guard, before_file)) = temp_view_dir() else {
@@ -317,6 +332,7 @@ pub fn make_compare(tools_dir: &Path, opts: &CompareOptions) -> CompareResult {
         ok: true,
         error: None,
         time_sec: Some(used_t),
+        duration_sec: Some(common_dur),
         width: Some(width),
         height: Some(height),
         before: Some(before),
@@ -337,6 +353,7 @@ mod tests {
             output_path: None,
             target_height: Some(1080),
             info: None,
+            time_sec: None,
         };
         let res = make_compare(&tools, &missing);
         assert!(!res.ok);
@@ -351,6 +368,7 @@ mod tests {
             output_path: Some("/definitely/missing/output.mp4".into()),
             target_height: Some(1080),
             info: None,
+            time_sec: None,
         };
         let res = make_compare(&tools, &opts);
         assert!(!res.ok);

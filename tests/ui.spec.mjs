@@ -176,7 +176,21 @@ function mockInitScript(opts) {
     for (const k of Object.keys(cfg.files || {})) filesByPath[cfg.files[k].path] = cfg.files[k];
     const m = {
       e2e: cfg.e2e !== false,
-      settings: Object.assign({ targetHeight: 1080, mode: 'fast', aiResource: 'auto', quality: 'balanced', language: 'fa', hwEncode: true }, cfg.settings || {}),
+      settings: Object.assign({
+        targetHeight: 1080,
+        mode: 'fast',
+        aiResource: 'auto',
+        aiModel: 'realesr-animevideov3',
+        quality: 'balanced',
+        codec: 'h264',
+        preserveStreams: true,
+        language: 'fa',
+        hwEncode: true,
+      }, cfg.settings || {}),
+      aiModels: cfg.aiModels || [
+        { id: 'realesr-animevideov3', label: 'Real-ESRGAN Fast (×2)', scale: 2, builtin: true },
+        { id: 'realesr-general-x4v3', label: 'Real-ESRGAN General v3 (Custom ×4)', scale: 4, builtin: false },
+      ],
       hardware: cfg.hardware || {
         gpuDevices: ['NVIDIA GeForce RTX 4060'],
         primaryGpu: 'NVIDIA GeForce RTX 4060',
@@ -224,9 +238,13 @@ function mockInitScript(opts) {
       m.invocations.push({ cmd, args: args || {} });
       switch (cmd) {
         case 'get_app_info':
-          return { version: '1.1.0', platform: 'linux', hasTools: true, aiAvailable: true, e2e: m.e2e };
+          return { version: '1.2.0', platform: 'linux', hasTools: true, aiAvailable: true, e2e: m.e2e };
         case 'detect_hardware':
           return Object.assign({}, m.hardware);
+        case 'list_ai_models':
+          return { userModelsDir: '/tmp/models', models: m.aiModels };
+        case 'open_models_dir':
+          return { ok: true, path: '/tmp/models' };
         case 'get_settings':
           return Object.assign({}, m.settings);
         case 'save_settings':
@@ -252,7 +270,8 @@ function mockInitScript(opts) {
           if (m.compareMode === 'fail') return { ok: false, error: 'PREVIEW_FAILED' };
           return {
             ok: true,
-            timeSec: 1,
+            timeSec: typeof o.timeSec === 'number' ? o.timeSec : 1,
+            durationSec: 4,
             width: 1920,
             height: 1080,
             before: jpeg(320, 180, '#0b3d66', 'BEFORE'),
@@ -475,7 +494,10 @@ async function testMainFlow(browser, baseUrl) {
       targetHeight: 1080,
       mode: 'ai',
       aiResource: 'auto',
+      aiModel: 'realesr-animevideov3',
       quality: 'balanced',
+      codec: 'h264',
+      preserveStreams: true,
       language: 'fa',
       hwEncode: true,
     });
@@ -495,7 +517,10 @@ async function testMainFlow(browser, baseUrl) {
       targetHeight: 1080,
       mode: 'ai',
       aiResource: 'auto',
+      aiModel: 'realesr-animevideov3',
       quality: 'balanced',
+      codec: 'h264',
+      preserveStreams: true,
       hwEncode: true,
     });
     assert.strictEqual(s.startDisabled, true);
@@ -793,7 +818,17 @@ async function testMainFlow(browser, baseUrl) {
 }
 
 async function testSettingsPersistence(browser, baseUrl) {
-  const saved = { targetHeight: 1440, mode: 'ai', aiResource: 'light', quality: 'max', language: 'fa', hwEncode: false };
+  const saved = {
+    targetHeight: 1440,
+    mode: 'ai',
+    aiResource: 'light',
+    aiModel: 'realesr-animevideov3',
+    quality: 'max',
+    codec: 'h265',
+    preserveStreams: false,
+    language: 'fa',
+    hwEncode: false,
+  };
   const { context, page, errors } = await openPage(browser, baseUrl, { settings: saved });
   try {
     const s = await waitState(page, (st) => st.status === 'idle', 5000, 'persist load');
@@ -891,8 +926,33 @@ async function testV11Features(browser, baseUrl) {
     const finalQ = await waitState(page, (st) => st.status === 'done', 5000, 'queue done');
     assert.deepStrictEqual(finalQ.queueStatuses, ['done', 'done']);
     assert.strictEqual(await page.evaluate(() => window.__mock.startCalls.length), 2);
-    assert.deepStrictEqual(errors, [], 'v1.1 console errors: ' + errors.join(' | '));
     record('v1.1 صف پردازش دسته‌ای (Batch Queue): پردازش متوالی ۲ ویدیو بدون خطا', true);
+
+    // 5. v1.2 Codec selector (H.265 / AV1), Modular AI model picker, and Compare 2.0 (Zoom + Seek)
+    await page.click('#codecGroup .seg-btn[data-value="h265"]');
+    await page.click('#modeGroup .mode-option[data-mode="ai"]');
+    await page.selectOption('#aiModelSelect', 'realesr-general-x4v3');
+    await page.waitForTimeout(120);
+    const v12State = await getState(page);
+    assert.strictEqual(v12State.settings.codec, 'h265');
+    assert.strictEqual(v12State.settings.aiModel, 'realesr-general-x4v3');
+    await page.click('#compareBtn');
+    await waitState(page, (st) => st.compareOpen && st.compareLoaded, 5000, 'compare 2.0 open');
+    await page.click('#cmpZoomGroup .zoom-btn[data-zoom="2"]');
+    assert.strictEqual((await getState(page)).compareZoom, 2);
+    await page.click('#cmpZoomGroup .zoom-btn[data-zoom="4"]');
+    assert.strictEqual((await getState(page)).compareZoom, 4);
+    await page.evaluate(() => {
+      const sl = document.getElementById('cmpTimeSlider');
+      sl.value = '3';
+      sl.dispatchEvent(new Event('change'));
+    });
+    await page.waitForTimeout(200);
+    const subAfterSeek = await page.textContent('#compareSub');
+    assert.ok(subAfterSeek.includes('۳') || subAfterSeek.includes('3'), 'seek updated compareSub: ' + subAfterSeek);
+    await page.keyboard.press('Escape');
+    assert.deepStrictEqual(errors, [], 'v1.1/v1.2 console errors: ' + errors.join(' | '));
+    record('v1.2 کدک H.265/AV1 + انتخاب مدل AI ماژولار + مقایسه ۲.۰ (زوم ۲×/۴× و انتخاب ثانیه فریم)', true);
   } finally {
     await context.close();
   }

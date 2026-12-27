@@ -333,9 +333,21 @@ fn probe_thumbnail_compare_and_settings_roundtrip() {
         output_path: Some(output.clone()),
         target_height: Some(1080),
         info: Some(info.clone()),
+        time_sec: None,
     };
     let cmp = make_compare(&tools, &cmp_opts);
     assert!(cmp.ok, "compare should succeed: {:?}", cmp.error);
+    assert!(cmp.duration_sec.unwrap_or(0.0) > 1.0);
+    // Explicit timestamp seek (Compare 2.0)
+    let seek_cmp = make_compare(
+        &tools,
+        &CompareOptions {
+            time_sec: Some(2.0),
+            ..cmp_opts.clone()
+        },
+    );
+    assert!(seek_cmp.ok);
+    assert!((seek_cmp.time_sec.unwrap_or(0.0) - 2.0).abs() < 0.1);
     assert_eq!(cmp.width, Some(1920));
     assert_eq!(cmp.height, Some(1080));
     let before = cmp.before.expect("before");
@@ -991,6 +1003,29 @@ fn fast_mode_trim_produces_clipped_duration_and_reports_encoder() {
         "expected ~1.5s trimmed duration, got {}",
         probed.duration_sec
     );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn fast_mode_h265_codec_produces_valid_hevc_output() {
+    let tools = require_tools();
+    let _guard = env_guard();
+    clear_test_env();
+    let dir = work_dir("h265");
+    let clip = make_ai_clip(&tools, &dir);
+    let rec = Recorded::new(&tools);
+
+    let mut job_opts = opts(&clip, "fast");
+    job_opts.codec = Some("h265".into());
+    job_opts.hw_encode = Some(false);
+    let result = rec.start(job_opts);
+    assert_eq!(result["status"], "done", "h265 result: {result}");
+    assert_eq!(result["codec"], "h265");
+    assert_eq!(result["encoderUsed"], "libx265");
+    let output = result["outputPath"].as_str().unwrap();
+    let probed = probe_video(&tools, output).expect("probe h265 output");
+    assert_eq!(probed.video_codec, "hevc");
 
     let _ = fs::remove_dir_all(&dir);
 }

@@ -28,18 +28,34 @@ Rewritten from the ground up with a **Rust** processing core and a **Tauri 2** n
 ### Key Features
 
 - **100% Offline & Private** — Everything runs locally on your machine. No cloud uploads, no accounts, no internet required.
-- **Rust + Tauri 2 Architecture** — Native performance, low memory footprint, and a much smaller bundle size than Electron-based wrappers.
-- **Pre-Start GPU Detection & Hardware Encoding (`NVENC` / `QSV` / `AMF` / `VAAPI`)** — Detects Vulkan GPUs and verified hardware video encoders before you start, with automatic transparent fallback to `libx264`.
-- **AI Super-Resolution (Real-ESRGAN)** — Reconstructs fine details and textures using `realesr-animevideov3` (×2). Blazingly fast on a Vulkan-capable GPU, and still works on CPU/software Vulkan.
+- **Rust + Tauri 2 Architecture + Standalone CLI** — Native performance, low memory footprint, compact bundles, plus `upscalestudio-cli` for terminal/headless batch automation.
+- **Pre-Start GPU Detection & Hardware Encoding (`NVENC` / `QSV` / `AMF` / `VAAPI`)** — Detects Vulkan GPUs and verified hardware video encoders before you start, with automatic transparent fallback to software encoding.
+- **Pipelined AI Super-Resolution (Real-ESRGAN)** — Streams upscaled batches directly into FFmpeg (`image2pipe`) and deletes temp frames immediately (minimal disk I/O), with **Modular Offline Models** (drop any `.bin`/`.param` NCNN model into your local models folder).
 - **AI Resource Profiles** — Choose between **Auto**, **Light** (tile 192), and **Eco** (tile 128) to keep CPU and RAM usage comfortable on systems without a discrete GPU.
+- **Modern Output Codecs (`H.264` / `H.265 HEVC` / `AV1`)** — Compact 4K encoding plus optional subtitle & chapter stream preservation.
 - **Fast Filter Mode (No GPU Required)** — Instant Lanczos scaling + gentle sharpening/cleanup when you need quick results on any hardware. Automatic fallback to fast mode if AI is unavailable.
 - **Time Trim & Batch Queue** — Upscale only the clip range you need (`Start` → `End`) or drop multiple videos to process them sequentially.
-- **Real-Time Progress & ETA** — Live frame counter, active frame percentage, elapsed timer, and accurate ETA.
-- **Before / After Comparison** — Interactive split-screen slider comparing real upscaled frames against the original video.
+- **Interactive Compare 2.0** — Split-screen before/after slider with timestamp frame scrubbing and **1× / 2× / 4× zoom**.
 - **Bilingual UI (`FA / EN`)** — Instant switching between Persian (RTL) and English (LTR) interfaces.
-- **Cross-Platform** — Prebuilt packages for **Linux** (`.deb`, `.AppImage`) and **Windows** (portable `.zip`).
+- **Cross-Platform** — Prebuilt packages for **Linux** (`.deb`, `.AppImage`), **Windows** (portable `.zip`), and GitHub Actions CI/CD with **macOS Apple Silicon** support.
 
-See [**ROADMAP.md**](ROADMAP.md) for upcoming features (zero-disk pipelined AI streaming, Compare 2.0 with zoom, H.265/AV1, standalone Rust CLI, modular AI models, and macOS Apple Silicon).
+See [**ROADMAP.md**](ROADMAP.md) for the full version history.
+
+### CLI Usage (`upscalestudio-cli`)
+
+```bash
+# Inspect detected Vulkan GPUs & hardware encoders
+upscalestudio-cli --hardware
+
+# List local built-in & custom NCNN AI models
+upscalestudio-cli --list-models
+
+# Upscale a trimmed clip to 4K H.265 using AI mode
+upscalestudio-cli input.mp4 --mode ai --res 4k --codec h265 --trim 0:10-0:30
+
+# Fast mode with JSON output for scripting
+upscalestudio-cli input.mp4 --mode fast --res 1080 --json
+```
 
 ---
 

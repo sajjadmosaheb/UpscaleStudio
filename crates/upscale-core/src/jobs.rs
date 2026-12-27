@@ -25,17 +25,18 @@ use serde_json::{json, Value};
 
 use crate::error::{CoreError, CoreResult};
 use crate::filters::{
-    ai_batch_limit, ai_fast_model, ai_resource_plan, build_ai_encode_filter, build_fast_filter,
-    build_output_name, choose_audio_strategy, choose_encode_settings, clamp_percent,
-    etas_from_speed, extract_ai_progress_updates, extract_progress_updates, normalize_ai_jobs,
-    normalize_ai_tile, normalize_target_height, normalize_trim, parse_ai_gpu_lines,
-    parse_ai_resource, percent_from_time, AiResource, EncodeSettings, TrimRange, AI_FIRST_BATCH,
+    ai_batch_limit, ai_resource_plan, build_ai_encode_filter, build_fast_filter, build_output_name,
+    choose_audio_strategy, choose_encode_settings, clamp_percent, etas_from_speed,
+    extract_ai_progress_updates, extract_progress_updates, normalize_ai_jobs, normalize_ai_tile,
+    normalize_target_height, normalize_trim, parse_ai_gpu_lines, parse_ai_resource,
+    percent_from_time, AiResource, EncodeSettings, TrimRange, VideoCodec, AI_FIRST_BATCH,
     AI_JOBS_DEFAULT,
 };
 use crate::hardware::{probe_hw_encoders, HwEncoder};
+use crate::models::resolve_ai_model;
 use crate::paths::{make_temp_dir, remove_dir_with_retry};
 use crate::probe::{probe_video, VideoInfo};
-use crate::process::{lock, run_streaming, JobShared, StreamOpts};
+use crate::process::{lock, run_streaming, JobShared, PipedChild, StreamOpts};
 use crate::tools::tool_path;
 
 /// Reason `start` returned no job: another job is already running.
@@ -53,8 +54,14 @@ pub struct JobOptions {
     pub target_height: Option<u32>,
     /// AI resource profile (`auto`, `light` or `eco`); anything else is `auto`.
     pub ai_resource: Option<String>,
-    /// x264 / hardware quality preset (`max`, `balanced`, `fast`).
+    /// Optional AI model id (e.g. `realesr-animevideov3` or a custom NCNN model).
+    pub ai_model: Option<String>,
+    /// Output quality preset (`max`, `balanced`, `fast`).
     pub quality: Option<String>,
+    /// Output video codec (`h264`, `h265`, `av1`; default `h264`).
+    pub codec: Option<String>,
+    /// Preserve subtitles and chapters when present (default true).
+    pub preserve_streams: Option<bool>,
     /// Use verified hardware video encoding (NVENC/QSV/AMF/VAAPI) when available (default true).
     pub hw_encode: Option<bool>,
     /// Optional clip start time in seconds.
@@ -148,7 +155,9 @@ pub struct JobOutcome {
     pub quality: &'static str,
     /// True when AI failed and fast mode produced the output instead.
     pub fallback: bool,
-    /// Video encoder actually used (e.g. `"libx264"`, `"h264_nvenc"`, `"h264_vaapi"`).
+    /// Output codec family (`"h264"`, `"h265"`, or `"av1"`).
+    pub codec: &'static str,
+    /// Video encoder actually used (e.g. `"libx264"`, `"libx265"`, `"h264_nvenc"`).
     pub encoder_used: String,
     /// Number of frames processed in AI mode.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -285,6 +294,8 @@ pub struct JobManager {
     ai: AiConfig,
     /// Cached preferred hardware encoder (`None` = not probed yet).
     hw_encoder_cache: Mutex<Option<Option<HwEncoder>>>,
+    /// Optional user-writable models directory (`<user_data_dir>/models`).
+    user_models_dir: Mutex<Option<PathBuf>>,
     inner: Mutex<ManagerInner>,
 }
 
@@ -305,6 +316,7 @@ impl JobManager {
             on_done,
             ai: AiConfig::from_env(),
             hw_encoder_cache: Mutex::new(None),
+            user_models_dir: Mutex::new(None),
             inner: Mutex::new(ManagerInner::default()),
         }
     }
@@ -312,6 +324,11 @@ impl JobManager {
     /// Injects a pre-detected preferred hardware encoder so jobs don't re-probe.
     pub fn set_preferred_hw_encoder(&self, encoder: Option<HwEncoder>) {
         *lock(&self.hw_encoder_cache) = Some(encoder);
+    }
+
+    /// Configures an extra user-writable directory scanned for custom NCNN AI models.
+    pub fn set_user_models_dir(&self, dir: PathBuf) {
+        *lock(&self.user_models_dir) = Some(dir);
     }
 
     fn resolve_hw_encoder(&self, allow_hw: bool) -> Option<HwEncoder> {
@@ -480,12 +497,21 @@ impl JobManager {
         let ai_resource = options.normalized_ai_resource();
         let (ai_tile, ai_jobs) = ai_resource_plan(ai_resource, self.ai.tile, &self.ai.ai_jobs);
         let quality = options.quality.clone();
+        let codec = VideoCodec::parse(options.codec.as_deref());
+        let preserve_streams = options.preserve_streams.unwrap_or(true);
+        let ai_model = options.ai_model.clone();
         let trim = normalize_trim(
             options.trim_start_sec,
             options.trim_end_sec,
             info.duration_sec,
         );
-        let hw_encoder = self.resolve_hw_encoder(options.hw_encode.unwrap_or(true));
+        // Hardware encoders are verified for H.264; for H.265/AV1 we only use HW if
+        // the encoder is available, and fast mode retries software automatically on failure.
+        let hw_encoder = if codec == VideoCodec::H264 {
+            self.resolve_hw_encoder(options.hw_encode.unwrap_or(true))
+        } else {
+            None
+        };
 
         self.progress(json!({
             "jobId": job.id,
@@ -504,7 +530,10 @@ impl JobManager {
             info,
             target_height,
             quality,
+            codec,
+            preserve_streams,
             ai_resource,
+            ai_model,
             ai_tile,
             ai_jobs,
             trim,
@@ -579,9 +608,16 @@ impl JobManager {
         let duration_us = (effective_duration * 1e6).round().max(1.0);
 
         let ffmpeg = tool_path(&self.tools_dir, "ffmpeg");
-        let run_encode = |hw: Option<HwEncoder>| {
-            let args =
-                build_fast_ffmpeg_args(ctx, &out.filter, enc, &audio.args, &out_path_str, hw);
+        let run_encode = |hw: Option<HwEncoder>, map_subs: bool| {
+            let (codec_label, args) = build_fast_ffmpeg_args(
+                ctx,
+                &out.filter,
+                enc,
+                &audio.args,
+                &out_path_str,
+                hw,
+                map_subs,
+            );
             let mut buf = String::new();
             let mut on_stdout = |chunk: &str| {
                 buf.push_str(chunk);
@@ -604,7 +640,7 @@ impl JobManager {
                     }));
                 }
             };
-            run_streaming(
+            let res = run_streaming(
                 &ffmpeg,
                 &args,
                 &ctx.shared,
@@ -612,27 +648,36 @@ impl JobManager {
                     on_stdout: Some(&mut on_stdout),
                     ..Default::default()
                 },
-            )
+            );
+            (codec_label, res)
         };
 
-        let mut encoder_used = ctx
-            .hw_encoder
-            .map(|e| e.ffmpeg_codec().to_string())
-            .unwrap_or_else(|| "libx264".to_string());
-        let mut res = run_encode(ctx.hw_encoder);
+        let (mut encoder_used, mut res) = run_encode(ctx.hw_encoder, ctx.preserve_streams);
         if !ctx.shared.is_cancelled() && (res.code != 0 || !out_path.is_file()) {
-            if let Some(hw) = ctx.hw_encoder {
+            if ctx.hw_encoder.is_some() {
                 let _ = fs::remove_file(&out_path);
                 self.event(
                     "encode:hw-fallback",
                     &json!({
                         "jobId": ctx.job_id,
-                        "failedEncoder": hw.ffmpeg_codec(),
+                        "failedEncoder": encoder_used,
                         "detail": res.stderr.trim().chars().take(300).collect::<String>(),
                     }),
                 );
-                encoder_used = "libx264".to_string();
-                res = run_encode(None);
+                let retry = run_encode(None, ctx.preserve_streams);
+                encoder_used = retry.0;
+                res = retry.1;
+            }
+            if !ctx.shared.is_cancelled()
+                && (res.code != 0 || !out_path.is_file())
+                && ctx.preserve_streams
+            {
+                // Bitmap subtitles (e.g. PGS/VobSub) cannot be transcoded to MP4 mov_text;
+                // retry cleanly without subtitle mapping.
+                let _ = fs::remove_file(&out_path);
+                let retry = run_encode(None, false);
+                encoder_used = retry.0;
+                res = retry.1;
             }
         }
 
@@ -657,6 +702,7 @@ impl JobManager {
             target_height: ctx.target_height,
             quality: enc.quality.as_str(),
             fallback,
+            codec: ctx.codec.as_str(),
             encoder_used,
             frames_processed: None,
             ai_stats: None,
@@ -680,19 +726,17 @@ impl JobManager {
         if !realesrgan.is_file() {
             return Err(CoreError::new("AI_FAILED", "realesrgan binary not found"));
         }
-        let model = ai_fast_model();
-        let model_files: [&str; 2] = [
-            "realesr-animevideov3-x2.bin",
-            "realesr-animevideov3-x2.param",
-        ];
-        for file in model_files {
-            if !self.tools_dir.join("models").join(file).is_file() {
-                return Err(CoreError::new(
-                    "AI_FAILED",
-                    format!("model file not found: {file}"),
-                ));
-            }
-        }
+        let user_models = lock(&self.user_models_dir).clone();
+        let Some(model) = resolve_ai_model(
+            ctx.ai_model.as_deref(),
+            &self.tools_dir,
+            user_models.as_deref(),
+        ) else {
+            return Err(CoreError::new(
+                "AI_FAILED",
+                "no valid AI model files (.bin/.param) found",
+            ));
+        };
 
         let fps = if ctx.info.fps > 0.0 {
             ctx.info.fps
@@ -709,16 +753,17 @@ impl JobManager {
             ctx.info.frame_count_estimate.max(1)
         };
 
-        // Rough temp-space estimate: every extracted and upscaled PNG frame is kept
-        // until the job ends. Not enough room means an automatic fallback to fast
-        // mode instead of filling the disk and failing during encode.
+        // Pipelined streaming bounds upscaled temp frames to a single batch at a time
+        // (and extracted frames to the remaining window), drastically cutting disk usage.
         {
-            let frames = f64::from(total_frames);
+            let window_frames =
+                f64::from(total_frames.min(self.ai.batch_size.saturating_mul(2).max(1)));
             let scale = f64::from(model.scale);
             let sw = (f64::from(ctx.info.width) * scale).round();
             let sh = (f64::from(ctx.info.height) * scale).round();
-            let est_bytes =
-                frames * 1.4 * (f64::from(ctx.info.width) * f64::from(ctx.info.height) + sw * sh);
+            let est_bytes = window_frames
+                * 1.4
+                * (f64::from(ctx.info.width) * f64::from(ctx.info.height) + sw * sh);
             if let Ok(avail) = fs2::available_space(std::env::temp_dir()) {
                 let avail = avail as f64;
                 if avail > 0.0 && est_bytes > avail * 0.6 {
@@ -741,13 +786,33 @@ impl JobManager {
         // return path is taken.
         let _temp_guard = TempRootGuard(temp_root.clone());
         let in_dir = temp_root.join("in");
-        let out_dir = temp_root.join("out");
         let batch_in = temp_root.join("batch-in");
         let batch_out = temp_root.join("batch-out");
-        for dir in [&in_dir, &out_dir, &batch_in, &batch_out] {
+        for dir in [&in_dir, &batch_in, &batch_out] {
             fs::create_dir_all(dir)
                 .map_err(|e| CoreError::new("AI_FAILED", format!("temp dir failed: {e}")))?;
         }
+
+        let enc = choose_encode_settings(ctx.quality.as_deref());
+        let audio = if ctx.trim.is_some() && ctx.info.has_audio {
+            choose_audio_strategy(Some("pcm"))
+        } else {
+            choose_audio_strategy(ctx.info.audio_codec.as_deref())
+        };
+        let out = build_ai_encode_filter(
+            ctx.info.width,
+            ctx.info.height,
+            &ctx.info.sar,
+            f64::from(ctx.info.rotation),
+            ctx.target_height,
+        )?;
+        let out_path = build_output_name(Path::new(&ctx.input_path), ctx.target_height, |p| {
+            p.exists()
+        });
+        let out_path_str = out_path.to_string_lossy().into_owned();
+        let mut piped_encoder: Option<PipedChild> = None;
+        let mut encoder_used = String::new();
+        let mut encode_started: Option<Instant> = None;
 
         let duration_us = (effective_duration * 1e6).round().max(1.0);
 
@@ -1052,8 +1117,10 @@ impl JobManager {
                 batch_in.to_string_lossy().into_owned(),
                 "-o".into(),
                 batch_out.to_string_lossy().into_owned(),
+                "-m".into(),
+                model.model_dir.to_string_lossy().into_owned(),
                 "-n".into(),
-                model.name.into(),
+                model.id.clone(),
                 "-s".into(),
                 model.scale.to_string(),
                 "-f".into(),
@@ -1090,9 +1157,17 @@ impl JobManager {
             );
 
             if ctx.shared.is_cancelled() {
+                if let Some(enc_proc) = piped_encoder.take() {
+                    enc_proc.abort();
+                }
+                let _ = fs::remove_file(&out_path);
                 return Err(CoreError::cancelled());
             }
             if ai_res.code != 0 {
+                if let Some(enc_proc) = piped_encoder.take() {
+                    enc_proc.abort();
+                }
+                let _ = fs::remove_file(&out_path);
                 let mut detail = if ai_res.stderr.trim().is_empty() {
                     format!("realesrgan exit code {}", ai_res.code)
                 } else {
@@ -1104,22 +1179,70 @@ impl JobManager {
                 }
                 return Err(CoreError::new("AI_FAILED", detail));
             }
+
+            // Lazily spawn the pipelined Stage 3 FFmpeg encoder on the first
+            // completed batch so upscaled frames stream straight into FFmpeg
+            // and are deleted immediately (keeping temp disk bounded to 1 batch).
+            if piped_encoder.is_none() {
+                let (enc_name, args) = build_ai_piped_ffmpeg_args(
+                    ctx,
+                    fps,
+                    &out.filter,
+                    enc,
+                    &audio.args,
+                    &out_path_str,
+                    ctx.hw_encoder,
+                );
+                encoder_used = enc_name;
+                encode_started = Some(Instant::now());
+                let proc =
+                    PipedChild::spawn(&ffmpeg, &args, None, &ctx.shared, None).map_err(|err| {
+                        let _ = fs::remove_file(&out_path);
+                        CoreError::new("ENCODE_FAILED", format!("piped ffmpeg spawn failed: {err}"))
+                    })?;
+                piped_encoder = Some(proc);
+            }
+
+            let enc_proc = piped_encoder.as_mut().expect("piped encoder initialized");
             for k in 0..take {
                 let idx = next + k;
                 let out_frame = frame_file(&batch_out, idx);
                 if !out_frame.exists() {
+                    if let Some(p) = piped_encoder.take() {
+                        p.abort();
+                    }
+                    let _ = fs::remove_file(&out_path);
                     return Err(CoreError::new(
                         "AI_FAILED",
                         format!("AI output frame missing: {idx}"),
                     ));
                 }
-                let dest = frame_file(&out_dir, idx);
-                if let Err(err) = fs::rename(&out_frame, &dest) {
+                let bytes = match fs::read(&out_frame) {
+                    Ok(b) => b,
+                    Err(err) => {
+                        if let Some(p) = piped_encoder.take() {
+                            p.abort();
+                        }
+                        let _ = fs::remove_file(&out_path);
+                        return Err(CoreError::new(
+                            "ENCODE_FAILED",
+                            format!("read upscaled frame failed: {err}"),
+                        ));
+                    }
+                };
+                if let Err(err) = enc_proc.write_all(&bytes) {
+                    let tail = piped_encoder
+                        .take()
+                        .map(PipedChild::finish)
+                        .map(|r| r.stderr)
+                        .unwrap_or_default();
+                    let _ = fs::remove_file(&out_path);
                     return Err(CoreError::new(
-                        "AI_FAILED",
-                        format!("output move failed: {err}"),
+                        "ENCODE_FAILED",
+                        format!("piped frame write failed: {err} {tail}"),
                     ));
                 }
+                let _ = fs::remove_file(&out_frame);
                 let _ = fs::remove_file(frame_file(&batch_in, idx));
             }
             batch_count += 1;
@@ -1150,9 +1273,17 @@ impl JobManager {
 
         let ai_loop_ms = ai_loop_started.elapsed().as_millis() as u64;
         if ctx.shared.is_cancelled() {
+            if let Some(p) = piped_encoder.take() {
+                p.abort();
+            }
+            let _ = fs::remove_file(&out_path);
             return Err(CoreError::cancelled());
         }
         if *lock(&extract_exit) != Some(0) {
+            if let Some(p) = piped_encoder.take() {
+                p.abort();
+            }
+            let _ = fs::remove_file(&out_path);
             let detail = lock(&extract_err).clone();
             let detail = if detail.trim().is_empty() {
                 "frame extraction failed".to_string()
@@ -1162,30 +1293,14 @@ impl JobManager {
             return Err(CoreError::new("ENCODE_FAILED", detail));
         }
         if done_count == 0 {
+            if let Some(p) = piped_encoder.take() {
+                p.abort();
+            }
+            let _ = fs::remove_file(&out_path);
             return Err(CoreError::new("AI_FAILED", "no frames were processed"));
         }
 
-        /* --- Stage 3: encode upscaled frames + original audio --- */
-        let enc = choose_encode_settings(ctx.quality.as_deref());
-        let audio = if ctx.trim.is_some() && ctx.info.has_audio {
-            choose_audio_strategy(Some("pcm"))
-        } else {
-            choose_audio_strategy(ctx.info.audio_codec.as_deref())
-        };
-        let out = build_ai_encode_filter(
-            ctx.info.width,
-            ctx.info.height,
-            &ctx.info.sar,
-            f64::from(ctx.info.rotation),
-            ctx.target_height,
-        )?;
-        let out_path = build_output_name(Path::new(&ctx.input_path), ctx.target_height, |p| {
-            p.exists()
-        });
-        let out_path_str = out_path.to_string_lossy().into_owned();
-        let duration_out_us = ((f64::from(done_count) / fps) * 1e6).round().max(1.0);
-        let frames_pattern = out_dir.join("%08d.png").to_string_lossy().into_owned();
-
+        /* --- Stage 3: finalize piped encode (close stdin and drain FFmpeg) --- */
         self.progress(json!({
             "jobId": ctx.job_id,
             "percent": 90,
@@ -1194,71 +1309,15 @@ impl JobManager {
             "etaSeconds": null,
             "mode": "ai",
         }));
-        let encode_started = Instant::now();
-        let run_stage3 = |hw: Option<HwEncoder>| {
-            let args = build_ai_encode_ffmpeg_args(
-                ctx,
-                fps,
-                &frames_pattern,
-                &out.filter,
-                enc,
-                &audio.args,
-                &out_path_str,
-                hw,
-            );
-            let mut buf = String::new();
-            let mut on_stdout = |chunk: &str| {
-                buf.push_str(chunk);
-                let parsed = extract_progress_updates(&buf);
-                buf = parsed.rest;
-                for update in parsed.updates {
-                    let pct = if update.done {
-                        100.0
-                    } else {
-                        percent_from_time(update.time_us, duration_out_us)
-                    };
-                    let eta = etas_from_speed(update.time_us, duration_out_us, update.speed);
-                    self.progress(json!({
-                        "jobId": ctx.job_id,
-                        "percent": clamp_percent(90.0 + pct * 0.1),
-                        "stage": "encode",
-                        "speed": update.speed,
-                        "etaSeconds": eta,
-                        "mode": "ai",
-                    }));
-                }
-            };
-            run_streaming(
-                &ffmpeg,
-                &args,
-                &ctx.shared,
-                StreamOpts {
-                    on_stdout: Some(&mut on_stdout),
-                    ..Default::default()
-                },
-            )
-        };
-
-        let mut encoder_used = ctx
-            .hw_encoder
-            .map(|e| e.ffmpeg_codec().to_string())
-            .unwrap_or_else(|| "libx264".to_string());
-        let mut enc_res = run_stage3(ctx.hw_encoder);
-        if !ctx.shared.is_cancelled() && (enc_res.code != 0 || !out_path.is_file()) {
-            if let Some(hw) = ctx.hw_encoder {
+        let finalize_started = Instant::now();
+        let enc_res = match piped_encoder.take() {
+            Some(proc) => proc.finish(),
+            None => {
                 let _ = fs::remove_file(&out_path);
-                self.event(
-                    "encode:hw-fallback",
-                    &json!({
-                        "jobId": ctx.job_id,
-                        "failedEncoder": hw.ffmpeg_codec(),
-                        "detail": enc_res.stderr.trim().chars().take(300).collect::<String>(),
-                    }),
-                );
-                encoder_used = "libx264".to_string();
-                enc_res = run_stage3(None);
+                return Err(CoreError::new("ENCODE_FAILED", "encoder did not start"));
             }
-        }
+        };
+        let _ = encode_started;
 
         if ctx.shared.is_cancelled() {
             let _ = fs::remove_file(&out_path);
@@ -1268,8 +1327,16 @@ impl JobManager {
             let _ = fs::remove_file(&out_path);
             return Err(CoreError::new("ENCODE_FAILED", enc_res.stderr.trim()));
         }
+        self.progress(json!({
+            "jobId": ctx.job_id,
+            "percent": 100,
+            "stage": "encode",
+            "speed": null,
+            "etaSeconds": 0,
+            "mode": "ai",
+        }));
         let size_bytes = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
-        let encode_ms = encode_started.elapsed().as_millis() as u64;
+        let encode_ms = finalize_started.elapsed().as_millis() as u64;
         let total_ms = ctx.started.elapsed().as_millis() as u64;
         let ai_stats = AiStats {
             frames: done_count,
@@ -1315,6 +1382,7 @@ impl JobManager {
             target_height: ctx.target_height,
             quality: enc.quality.as_str(),
             fallback: false,
+            codec: ctx.codec.as_str(),
             encoder_used,
             frames_processed: Some(done_count),
             ai_stats: Some(ai_stats),
@@ -1456,7 +1524,8 @@ fn build_fast_ffmpeg_args(
     audio_args: &[&str],
     out_path_str: &str,
     hw: Option<HwEncoder>,
-) -> Vec<String> {
+    map_subs: bool,
+) -> (String, Vec<String>) {
     let mut args: Vec<String> = vec![
         "-hide_banner".into(),
         "-loglevel".into(),
@@ -1481,29 +1550,40 @@ fn build_fast_ffmpeg_args(
         args.push("-map".into());
         args.push("0:a:0".into());
     }
+    if map_subs {
+        args.extend([
+            "-map".into(),
+            "0:s?".into(),
+            "-c:s".into(),
+            "mov_text".into(),
+        ]);
+    }
     let vf = match hw.and_then(HwEncoder::vf_suffix) {
         Some(suffix) => format!("{filter},{suffix}"),
         None => filter.to_string(),
     };
     args.extend(
-        ["-map_metadata", "0", "-vf", &vf, "-fps_mode", "passthrough"]
-            .into_iter()
-            .map(str::to_string),
+        [
+            "-map_metadata",
+            "0",
+            "-map_chapters",
+            "0",
+            "-vf",
+            &vf,
+            "-fps_mode",
+            "passthrough",
+        ]
+        .into_iter()
+        .map(str::to_string),
     );
-    if let Some(hw_enc) = hw {
-        args.extend(hw_enc.encode_args(enc.quality));
+    let encoder_name = if let Some(hw_enc) = hw {
+        args.extend(hw_enc.encode_args_for(ctx.codec, enc.quality));
+        hw_enc.ffmpeg_codec_for(ctx.codec).to_string()
     } else {
-        args.extend([
-            "-c:v".into(),
-            "libx264".into(),
-            "-preset".into(),
-            enc.preset.into(),
-            "-crf".into(),
-            enc.crf.to_string(),
-            "-pix_fmt".into(),
-            "yuv420p".into(),
-        ]);
-    }
+        let (sw_name, sw_args) = ctx.codec.software_encode_args(enc.quality, false);
+        args.extend(sw_args);
+        sw_name.to_string()
+    };
     args.extend(audio_args.iter().map(|s| (*s).to_string()));
     args.extend(
         [
@@ -1517,20 +1597,19 @@ fn build_fast_ffmpeg_args(
         .into_iter()
         .map(str::to_string),
     );
-    args
+    (encoder_name, args)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_ai_encode_ffmpeg_args(
+fn build_ai_piped_ffmpeg_args(
     ctx: &JobContext,
     fps: f64,
-    frames_pattern: &str,
     filter: &str,
     enc: EncodeSettings,
     audio_args: &[&str],
     out_path_str: &str,
     hw: Option<HwEncoder>,
-) -> Vec<String> {
+) -> (String, Vec<String>) {
     let mut args: Vec<String> = vec![
         "-hide_banner".into(),
         "-loglevel".into(),
@@ -1541,12 +1620,14 @@ fn build_ai_encode_ffmpeg_args(
         args.extend(hw_enc.pre_input_args());
     }
     args.extend([
+        "-f".into(),
+        "image2pipe".into(),
+        "-vcodec".into(),
+        "png".into(),
         "-framerate".into(),
         format_fps_arg(fps),
-        "-start_number".into(),
-        "1".into(),
         "-i".into(),
-        frames_pattern.into(),
+        "pipe:0".into(),
     ]);
     if let Some(t) = ctx.trim {
         args.push("-ss".into());
@@ -1568,36 +1649,29 @@ fn build_ai_encode_ffmpeg_args(
         Some(suffix) => format!("{filter},{suffix}"),
         None => filter.to_string(),
     };
-    args.extend(["-map_metadata".into(), "1".into(), "-vf".into(), vf]);
-    if let Some(hw_enc) = hw {
-        args.extend(hw_enc.encode_args(enc.quality));
+    args.extend([
+        "-map_metadata".into(),
+        "1".into(),
+        "-map_chapters".into(),
+        "1".into(),
+        "-vf".into(),
+        vf,
+    ]);
+    let encoder_name = if let Some(hw_enc) = hw {
+        args.extend(hw_enc.encode_args_for(ctx.codec, enc.quality));
+        hw_enc.ffmpeg_codec_for(ctx.codec).to_string()
     } else {
-        args.extend([
-            "-c:v".into(),
-            "libx264".into(),
-            "-preset".into(),
-            enc.preset.into(),
-            "-crf".into(),
-            enc.crf.to_string(),
-            "-pix_fmt".into(),
-            "yuv420p".into(),
-        ]);
-    }
+        let (sw_name, sw_args) = ctx.codec.software_encode_args(enc.quality, false);
+        args.extend(sw_args);
+        sw_name.to_string()
+    };
     args.extend(audio_args.iter().map(|s| (*s).to_string()));
     args.extend(
-        [
-            "-shortest",
-            "-movflags",
-            "+faststart",
-            "-progress",
-            "pipe:1",
-            "-y",
-            out_path_str,
-        ]
-        .into_iter()
-        .map(str::to_string),
+        ["-shortest", "-movflags", "+faststart", "-y", out_path_str]
+            .into_iter()
+            .map(str::to_string),
     );
-    args
+    (encoder_name, args)
 }
 
 struct JobContext {
@@ -1608,7 +1682,10 @@ struct JobContext {
     info: VideoInfo,
     target_height: u32,
     quality: Option<String>,
+    codec: VideoCodec,
+    preserve_streams: bool,
     ai_resource: AiResource,
+    ai_model: Option<String>,
     ai_tile: Option<u32>,
     ai_jobs: String,
     trim: Option<TrimRange>,

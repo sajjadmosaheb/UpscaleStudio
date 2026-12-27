@@ -68,6 +68,8 @@
     getSettings: () => invoke('get_settings'),
     saveSettings: (s) => invoke('save_settings', { settings: s }),
     detectHardware: () => invoke('detect_hardware'),
+    listAiModels: () => invoke('list_ai_models'),
+    openModelsDir: () => invoke('open_models_dir'),
     pickFile: () => invoke('pick_file'),
     pickFiles: () => invoke('pick_files'),
     probe: (filePath) => invoke('probe_video', { filePath }),

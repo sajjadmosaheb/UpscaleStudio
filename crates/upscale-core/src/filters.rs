@@ -111,7 +111,7 @@ pub fn is_software_gpu(names: &[String]) -> bool {
         })
 }
 
-/// x264 quality preset choice.
+/// x264 / H.265 / AV1 quality preset choice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Quality {
@@ -131,6 +131,132 @@ impl Quality {
             Self::Max => "max",
             Self::Balanced => "balanced",
             Self::Fast => "fast",
+        }
+    }
+}
+
+/// Output video codec choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VideoCodec {
+    /// H.264 / AVC (universal compatibility, default).
+    #[default]
+    H264,
+    /// H.265 / HEVC (~35–45% smaller at 4K).
+    H265,
+    /// AV1 (maximum compression, modern players).
+    Av1,
+}
+
+impl VideoCodec {
+    /// Lowercase wire identifier.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::H264 => "h264",
+            Self::H265 => "h265",
+            Self::Av1 => "av1",
+        }
+    }
+
+    /// Parses a raw codec string into a [`VideoCodec`], defaulting to `H264`.
+    pub fn parse(raw: Option<&str>) -> Self {
+        match raw.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
+            Some("h265" | "hevc") => Self::H265,
+            Some("av1") => Self::Av1,
+            _ => Self::H264,
+        }
+    }
+
+    /// Returns software FFmpeg encoder args for `(codec, quality)` and the codec name used.
+    pub fn software_encode_args(
+        self,
+        quality: Quality,
+        prefer_svtav1: bool,
+    ) -> (&'static str, Vec<String>) {
+        match self {
+            Self::H264 => {
+                let enc = choose_encode_settings(Some(quality.as_str()));
+                (
+                    "libx264",
+                    vec![
+                        "-c:v".into(),
+                        "libx264".into(),
+                        "-preset".into(),
+                        enc.preset.into(),
+                        "-crf".into(),
+                        enc.crf.to_string(),
+                        "-pix_fmt".into(),
+                        "yuv420p".into(),
+                    ],
+                )
+            }
+            Self::H265 => {
+                let (preset, crf) = match quality {
+                    Quality::Max => ("slow", "20"),
+                    Quality::Balanced => ("medium", "22"),
+                    Quality::Fast => ("fast", "24"),
+                };
+                (
+                    "libx265",
+                    vec![
+                        "-c:v".into(),
+                        "libx265".into(),
+                        "-preset".into(),
+                        preset.into(),
+                        "-crf".into(),
+                        crf.into(),
+                        "-tag:v".into(),
+                        "hvc1".into(),
+                        "-pix_fmt".into(),
+                        "yuv420p".into(),
+                    ],
+                )
+            }
+            Self::Av1 => {
+                if prefer_svtav1 {
+                    let (preset, crf) = match quality {
+                        Quality::Max => ("5", "24"),
+                        Quality::Balanced => ("6", "28"),
+                        Quality::Fast => ("8", "32"),
+                    };
+                    (
+                        "libsvtav1",
+                        vec![
+                            "-c:v".into(),
+                            "libsvtav1".into(),
+                            "-preset".into(),
+                            preset.into(),
+                            "-crf".into(),
+                            crf.into(),
+                            "-pix_fmt".into(),
+                            "yuv420p".into(),
+                        ],
+                    )
+                } else {
+                    let (cpu_used, crf) = match quality {
+                        Quality::Max => ("4", "26"),
+                        Quality::Balanced => ("6", "30"),
+                        Quality::Fast => ("8", "34"),
+                    };
+                    (
+                        "libaom-av1",
+                        vec![
+                            "-c:v".into(),
+                            "libaom-av1".into(),
+                            "-cpu-used".into(),
+                            cpu_used.into(),
+                            "-crf".into(),
+                            crf.into(),
+                            "-b:v".into(),
+                            "0".into(),
+                            "-row-mt".into(),
+                            "1".into(),
+                            "-pix_fmt".into(),
+                            "yuv420p".into(),
+                        ],
+                    )
+                }
+            }
         }
     }
 }

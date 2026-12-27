@@ -1,0 +1,77 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-cli-and-app:
+    name: Build ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-x64
+            cli_name: upscalestudio-cli-linux-x64
+            app_bin: target/release/UpscaleStudio
+          - os: windows-latest
+            target: win32-x64
+            cli_name: upscalestudio-cli-win32-x64.exe
+            app_bin: target/release/UpscaleStudio.exe
+          - os: macos-14
+            target: darwin-arm64
+            cli_name: upscalestudio-cli-macos-arm64
+            app_bin: target/release/UpscaleStudio
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install Linux WebKitGTK dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - name: Build release CLI & Desktop binary
+        run: |
+          cargo build --release -p upscale-cli -p upscale-app
+
+      - name: Stage CLI artifact
+        shell: bash
+        run: |
+          mkdir -p release-artifacts
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp target/release/upscalestudio-cli.exe "release-artifacts/${{ matrix.cli_name }}"
+          else
+            cp target/release/upscalestudio-cli "release-artifacts/${{ matrix.cli_name }}"
+          fi
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: artifacts-${{ matrix.target }}
+          path: release-artifacts/*
+
+  publish-release:
+    needs: build-cli-and-app
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: all-artifacts
+          merge-multiple: true
+
+      - name: Attach CLI binaries to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: all-artifacts/*

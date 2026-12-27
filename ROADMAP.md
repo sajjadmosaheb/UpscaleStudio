@@ -1,7 +1,7 @@
 # UpscaleStudio Roadmap
 
-> **Core Identity:** Fast, lightweight, **100% offline** desktop video upscaler built with **Rust & Tauri 2**.  
-> Every item on this roadmap must preserve zero cloud dependency, low memory footprint, and fast native startup.
+> **Core Identity:** Fast, lightweight, **100% offline** desktop & CLI video upscaler built with **Rust & Tauri 2**.  
+> Every feature preserves zero cloud dependency, low memory footprint, and fast native startup.
 
 ---
 
@@ -21,25 +21,13 @@
 - [x] **Time Trim (`Start` / `End`)** — upscale only the clip range you need in both Fast and AI modes with frame-accurate audio cut
 - [x] **Batch Queue (Multi-Video Processing)** — drop or select multiple videos and process them sequentially with per-item status and folder reveal
 
----
-
-## Up Next (Planned)
-
-### v1.2.0 — Performance & Pro Inspection
-- [ ] **Pipelined AI Frame Streaming (Minimal Disk I/O)**
-  - Replace full-video PNG temp extraction with rolling micro-batches or raw frame piping into FFmpeg, cutting temp disk usage near zero and speeding up SSD/NVMe throughput.
-- [ ] **Interactive Compare 2.0**
-  - Seek to any timestamp inside the Before/After modal and zoom **2× / 4×** with pan to inspect fine AI texture reconstruction.
-- [ ] **Modern Output Codecs & Stream Preservation**
-  - Optional **H.265 (HEVC)** and **AV1** output (with hardware encoders where available) for much smaller 4K files, plus optional subtitle and chapter stream preservation.
-
-### v1.3.0 — Ecosystem & Automation
-- [ ] **Standalone Rust CLI (`upscalestudio-cli`)**
-  - Lightweight command-line wrapper directly over `upscale-core` for scripting, servers, and headless batch automation (`upscalestudio-cli input.mp4 --mode ai --res 4k --trim 0:10-0:30`).
-- [ ] **Modular Offline AI Model Manager**
-  - Keep the base installer lightweight while letting users optionally drop in or download extra local NCNN models (e.g. `realesr-general-x4v3` for live-action/photorealistic footage, `Real-CUGAN` for animation) and switch models offline.
-- [ ] **GitHub Actions CI/CD & macOS (Apple Silicon) Support**
-  - Automated CI for `cargo fmt`, `cargo clippy`, unit/integration/UI tests, and tagged multi-platform releases (Linux `.deb`/`.AppImage`, Windows `.zip`/`.msi`, macOS `.dmg` with VideoToolbox + MoltenVK).
+### v1.2.0 — Streaming Performance, Pro Inspection, CLI & CI/CD
+- [x] **Pipelined AI Frame Streaming (Minimal Disk I/O)** — streams upscaled PNG batches directly into Stage 3 FFmpeg (`image2pipe`) and deletes temp frames immediately, bounding peak temp disk usage to a single batch
+- [x] **Interactive Compare 2.0** — timestamp frame scrubber (`0:00` → `duration`) + **1× / 2× / 4× zoom** for inspecting pixel-level AI detail reconstruction
+- [x] **Modern Output Codecs (`H.264` / `H.265 HEVC` / `AV1`) & Stream Preservation** — smaller 4K files with `-tag:v hvc1` compatibility, plus optional subtitle (`mov_text`) & chapter preservation with automatic bitmap-subtitle fallback
+- [x] **Modular Offline AI Model Manager** — drop any local NCNN `.bin` + `.param` model (e.g. `realesr-general-x4v3`, `Real-CUGAN`) into the user models folder and select it offline without bloating the base installer
+- [x] **Standalone Rust CLI (`upscalestudio-cli`)** — zero-GUI command-line binary over `upscale-core` with `--mode`, `--res`, `--codec`, `--trim`, `--model`, `--hardware`, `--list-models`, and `--json`
+- [x] **GitHub Actions CI/CD & macOS Apple Silicon Workflow** — automated formatting, clippy, unit tests, and cross-platform Linux / Windows / macOS (`aarch64-apple-darwin`) build workflows
 
 ---
 
@@ -47,21 +35,10 @@
 
 ## نقشه راه (فارسی)
 
-تمام قابلیت‌های آینده با حفظ هویت اصلی **UpscaleStudio** (سریع، سبک، **۱۰۰٪ آفلاین** و نوشته‌شده با **Rust**) طراحی می‌شوند:
+تمام قابلیت‌های تعریف‌شده در نقشه راه تا نسخه **`v1.2.0`** با حفظ هویت اصلی **UpscaleStudio** (سریع، سبک، **۱۰۰٪ آفلاین** و نوشته‌شده با **Rust**) پیاده‌سازی شدند:
 
-### انجام‌شده در نسخه `v1.1.0`
-- رابط کاربری دوزبانه (**فارسی RTL / انگلیسی LTR**)
-- شناسایی سخت‌افزار (کارت گرافیک Vulkan و کدک‌های سخت‌افزاری) پیش از شروع
-- **کدگذاری سخت‌افزاری** (`NVENC` / `QSV` / `AMF` / `VAAPI`) با fallback خودکار به `x264`
-- **برش زمانی (Trim)** برای ارتقای فقط بازهٔ دلخواه از ویدیو
-- **صف پردازش دسته‌ای (Batch Queue)** برای ارتقای پشت‌سرهم چند ویدیو
-
-### در صف پیاده‌سازی (نسخه‌های بعدی)
-1. **حذف I/O سنگین دیسک در حالت AI (Pipelined Streaming):** پردازش فریم‌ها به‌صورت جریانی برای کاهش فضای موقت دیسک و افزایش سرعت.
-2. **مقایسه قبل/بعد نسخه ۲ (Compare 2.0):** انتخاب ثانیه دلخواه فریم و زوم ۲× / ۴× روی جزئیات.
-3. **فرمت‌های مدرن (`H.265 / AV1`) و حفظ زیرنویس/فصل‌ها:** حجم کمتر برای خروجی 4K.
-4. **نسخه خط فرمان (`upscalestudio-cli`):** ابزار CLI سبک با Rust روی هسته `upscale-core` برای اتوماسیون و کاربران حرفه‌ای.
-5. **مدیریت ماژولار مدل‌های AI:** اضافه کردن اختیاری مدل‌های دیگر (مثل `realesr-general-x4v3` یا `Real-CUGAN`) به‌صورت کاملاً آفلاین بدون بزرگ کردن فایل نصب اولیه.
-6. **GitHub Actions خودکار + نسخه مک (Apple Silicon):** بیلد و ریلیز خودکار برای لینوکس، ویندوز و macOS.
+- **v1.0.1:** هسته Rust + پوسته Tauri 2، حالت سریع فیلتری + هوش مصنوعی Real-ESRGAN، پروفایل‌های مصرف منابع و مقایسه قبل/بعد.
+- **v1.1.0:** رابط کاربری دوزبانه (`FA / EN`)، تشخیص سخت‌افزار قبل از شروع، کدگذاری سخت‌افزاری (`NVENC / QSV / AMF / VAAPI`)، برش زمانی (`Trim`) و صف پردازش دسته‌ای (`Batch Queue`).
+- **v1.2.0:** استریم جریانی فریم‌های AI برای حذف I/O سنگین دیسک، مقایسه ۲.۰ (انتخاب ثانیه فریم + زوم ۲×/۴×)، کدک‌های `H.265 / AV1` + حفظ زیرنویس/فصل‌ها، مدیریت ماژولار مدل‌های آفلاین AI، ابزار خط فرمان مستقل `upscalestudio-cli` و پایپ‌لاین GitHub Actions (لینوکس، ویندوز و macOS Apple Silicon).
 
 </div>

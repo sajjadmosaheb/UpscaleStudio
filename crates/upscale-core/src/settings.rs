@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::filters::{AiResource, Quality, RunMode, TARGET_HEIGHTS};
+use crate::filters::{AiResource, Quality, RunMode, VideoCodec, TARGET_HEIGHTS};
+use crate::models::DEFAULT_AI_MODEL;
 
 /// UI language selection (`fa` = Persian RTL, `en` = English LTR).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -33,6 +34,14 @@ fn default_hw_encode() -> bool {
     true
 }
 
+fn default_preserve_streams() -> bool {
+    true
+}
+
+fn default_ai_model() -> String {
+    DEFAULT_AI_MODEL.to_string()
+}
+
 /// User-facing settings persisted between runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,8 +52,17 @@ pub struct Settings {
     pub mode: RunMode,
     /// AI resource profile (how much CPU/RAM AI processing may use).
     pub ai_resource: AiResource,
-    /// x264 / HW quality preset.
+    /// Selected AI model identifier (e.g. `realesr-animevideov3`).
+    #[serde(default = "default_ai_model")]
+    pub ai_model: String,
+    /// Output quality preset.
     pub quality: Quality,
+    /// Output video codec (`h264`, `h265`, or `av1`).
+    #[serde(default)]
+    pub codec: VideoCodec,
+    /// Preserve subtitles and chapters when present.
+    #[serde(default = "default_preserve_streams")]
+    pub preserve_streams: bool,
     /// UI language (`"fa"` or `"en"`).
     #[serde(default)]
     pub language: Language,
@@ -59,7 +77,10 @@ impl Default for Settings {
             target_height: 1080,
             mode: RunMode::Fast,
             ai_resource: AiResource::Auto,
+            ai_model: default_ai_model(),
             quality: Quality::Balanced,
+            codec: VideoCodec::H264,
+            preserve_streams: true,
             language: Language::Fa,
             hw_encode: true,
         }
@@ -105,6 +126,28 @@ pub fn sanitize(input: Option<&Value>) -> Settings {
             "fast" => s.quality = Quality::Fast,
             _ => {}
         }
+    }
+    if let Some(model) = obj.get("aiModel").and_then(Value::as_str) {
+        let m = model.trim();
+        if !m.is_empty()
+            && !matches!(m, "best" | "fast")
+            && m.len() <= 80
+            && m.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        {
+            s.ai_model = m.to_string();
+        }
+    }
+    if let Some(codec) = obj.get("codec").and_then(Value::as_str) {
+        match codec {
+            "h264" => s.codec = VideoCodec::H264,
+            "h265" | "hevc" => s.codec = VideoCodec::H265,
+            "av1" => s.codec = VideoCodec::Av1,
+            _ => {}
+        }
+    }
+    if let Some(preserve) = obj.get("preserveStreams").and_then(Value::as_bool) {
+        s.preserve_streams = preserve;
     }
     if let Some(lang) = obj.get("language").and_then(Value::as_str) {
         match lang {
@@ -179,24 +222,27 @@ mod tests {
         assert_eq!(sanitize(None), Settings::default());
         assert_eq!(
             sanitize(Some(
-                &json!({"targetHeight": 2160, "mode": "ai", "aiResource": "eco", "quality": "max", "language": "en", "hwEncode": false})
+                &json!({"targetHeight": 2160, "mode": "ai", "aiResource": "eco", "aiModel": "realesr-general-x4v3", "quality": "max", "codec": "h265", "preserveStreams": false, "language": "en", "hwEncode": false})
             )),
             Settings {
                 target_height: 2160,
                 mode: RunMode::Ai,
                 ai_resource: AiResource::Eco,
+                ai_model: "realesr-general-x4v3".to_string(),
                 quality: Quality::Max,
+                codec: VideoCodec::H265,
+                preserve_streams: false,
                 language: Language::En,
                 hw_encode: false,
             }
         );
         assert_eq!(
             sanitize(Some(
-                &json!({"targetHeight": 999, "mode": "hack", "aiResource": "x", "quality": "ultra", "language": "zz", "hwEncode": "yes"})
+                &json!({"targetHeight": 999, "mode": "hack", "aiResource": "x", "quality": "ultra", "codec": "vp9", "language": "zz", "hwEncode": "yes"})
             )),
             Settings::default()
         );
-        // Legacy settings.json from older versions may still carry `aiModel`;
+        // Legacy settings.json from older versions may still carry `aiModel: "best"`;
         // it must be ignored without breaking the new fields.
         assert_eq!(
             sanitize(Some(&json!({"aiModel": "best", "aiResource": "light"}))),
@@ -214,8 +260,7 @@ mod tests {
                 mode: RunMode::Fast,
                 ai_resource: AiResource::Auto,
                 quality: Quality::Fast,
-                language: Language::Fa,
-                hw_encode: true,
+                ..Settings::default()
             }
         );
     }

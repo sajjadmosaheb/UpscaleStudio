@@ -137,6 +137,18 @@
               <span class="seg-title" data-i18n="qualityFast">کم‌حجم</span><small class="seg-sub" data-i18n="qualityFastSub">سریع‌تر</small>
             </button>
           </div>
+          <div class="codec-row">
+            <span class="codec-label" data-i18n="codecLabel">کدک خروجی:</span>
+            <div class="segmented tiny" id="codecGroup" role="radiogroup" aria-label="Output Codec">
+              <button type="button" class="seg-btn active" data-value="h264" role="radio" aria-checked="true">H.264</button>
+              <button type="button" class="seg-btn" data-value="h265" role="radio" aria-checked="false">H.265</button>
+              <button type="button" class="seg-btn" data-value="av1" role="radio" aria-checked="false">AV1</button>
+            </div>
+            <label class="inline-check">
+              <input type="checkbox" id="preserveStreamsToggle" checked />
+              <span data-i18n="preserveStreamsLabel">حفظ زیرنویس و فصل‌ها</span>
+            </label>
+          </div>
         </div>
 
         <div class="card setting-card span-2">
@@ -191,6 +203,16 @@
                 <button type="button" class="seg-btn" data-value="eco" role="radio">
                   <span class="seg-title" data-i18n="aiResEco">خیلی کم</span><small class="seg-sub" data-i18n="aiResEcoSub">کمترین فشار · کندتر</small>
                 </button>
+              </div>
+            </div>
+            <div class="ai-row ai-model-row">
+              <span class="ai-label" data-i18n="aiModelLabel">مدل هوش مصنوعی:</span>
+              <div class="ai-model-controls">
+                <select id="aiModelSelect" class="model-select" aria-label="AI Model">
+                  <option value="realesr-animevideov3">Real-ESRGAN Fast (×2)</option>
+                </select>
+                <button type="button" class="btn ghost xs" id="openModelsDirBtn" data-i18n="aiModelFolderBtn">پوشهٔ مدل‌ها</button>
+                <button type="button" class="btn ghost xs" id="refreshModelsBtn" data-i18n="aiModelRefreshBtn">بروزرسانی</button>
               </div>
             </div>
             <p class="hint warn" id="aiHint" aria-live="polite">
@@ -312,6 +334,19 @@
         <span class="cmp-tag cmp-tag-before" data-i18n="compareBefore">قبل</span>
         <span class="cmp-tag cmp-tag-after" data-i18n="compareAfter">بعد</span>
         <div class="cmp-error hidden" id="cmpError" data-i18n="compareError">ساخت پیش‌نمایش ممکن نشد.</div>
+      </div>
+      <div class="cmp-controls" id="cmpControls">
+        <div class="cmp-seek">
+          <span class="cmp-ctrl-label" data-i18n="compareSeekLabel">ثانیهٔ فریم:</span>
+          <input type="range" id="cmpTimeSlider" min="0" max="10" step="0.2" value="0" />
+          <span class="cmp-time-readout" id="cmpTimeReadout">0:00</span>
+        </div>
+        <div class="cmp-zoom" id="cmpZoomGroup" role="radiogroup" aria-label="Zoom">
+          <span class="cmp-ctrl-label" data-i18n="compareZoomLabel">بزرگ‌نمایی:</span>
+          <button type="button" class="zoom-btn active" data-zoom="1" role="radio" aria-checked="true">1×</button>
+          <button type="button" class="zoom-btn" data-zoom="2" role="radio" aria-checked="false">2×</button>
+          <button type="button" class="zoom-btn" data-zoom="4" role="radio" aria-checked="false">4×</button>
+        </div>
       </div>
       <p class="modal-foot" data-i18n="compareFoot">خط جداکننده را بکشید (یا با کلیدهای جهت‌دار جابه‌جا کنید) — سمت چپ: ویدیوی اصلی (مقیاس ساده) · سمت راست: خروجی نهایی ارتقایافته</p>
     </div>

@@ -54,6 +54,8 @@
     compareBtn: $('compareBtn'),
     resGroup: $('resGroup'),
     qualityGroup: $('qualityGroup'),
+    codecGroup: $('codecGroup'),
+    preserveStreamsToggle: $('preserveStreamsToggle'),
     modeGroup: $('modeGroup'),
     hwGpuPill: $('hwGpuPill'),
     hwGpuText: $('hwGpuText'),
@@ -62,6 +64,9 @@
     hwEncodeText: $('hwEncodeText'),
     aiOptions: $('aiOptions'),
     aiResourceGroup: $('aiResourceGroup'),
+    aiModelSelect: $('aiModelSelect'),
+    openModelsDirBtn: $('openModelsDirBtn'),
+    refreshModelsBtn: $('refreshModelsBtn'),
     aiHint: $('aiHint'),
     aiHintText: $('aiHintText'),
     notice: $('notice'),
@@ -96,6 +101,9 @@
     cmpAfter: $('cmpAfter'),
     cmpDivider: $('cmpDivider'),
     compareSub: $('compareSub'),
+    cmpTimeSlider: $('cmpTimeSlider'),
+    cmpTimeReadout: $('cmpTimeReadout'),
+    cmpZoomGroup: $('cmpZoomGroup'),
     toastWrap: $('toastWrap'),
   };
 
@@ -104,12 +112,16 @@
       targetHeight: 1080,
       mode: 'fast',
       aiResource: 'auto',
+      aiModel: 'realesr-animevideov3',
       quality: 'balanced',
+      codec: 'h264',
+      preserveStreams: true,
       language: 'fa',
       hwEncode: true,
     },
-    appInfo: { version: '1.1.0', hasTools: true, aiAvailable: true },
+    appInfo: { version: '1.2.0', hasTools: true, aiAvailable: true },
     hardware: null,
+    aiModels: [{ id: 'realesr-animevideov3', label: 'Real-ESRGAN Fast (×2)', scale: 2, builtin: true }],
     info: null,
     trim: { startText: '', endText: '', startSec: null, endSec: null, valid: true },
     queue: [], // Array of { path, info, status: 'queued'|'running'|'done'|'error'|'cancelled', result, error }
@@ -123,7 +135,7 @@
     cancelRequested: false,
     startedAt: 0,
     busyTimer: null,
-    compare: { open: false, loaded: false, dragging: false, p: 50 },
+    compare: { open: false, loaded: false, dragging: false, p: 50, zoom: 1, timeSec: 0, durationSec: 0 },
   };
 
   /* ------------------------------------------------------------------ */
@@ -551,9 +563,52 @@
       b.classList.toggle('active', active);
       b.setAttribute('aria-checked', active ? 'true' : 'false');
     });
+    if (el.codecGroup) {
+      el.codecGroup.querySelectorAll('.seg-btn').forEach((b) => {
+        const active = b.dataset.value === (s.codec || 'h264');
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-checked', active ? 'true' : 'false');
+      });
+    }
+    if (el.preserveStreamsToggle) {
+      el.preserveStreamsToggle.checked = s.preserveStreams !== false;
+    }
+    if (el.aiModelSelect && s.aiModel) {
+      el.aiModelSelect.value = s.aiModel;
+    }
     el.aiOptions.classList.toggle('hidden', s.mode !== 'ai');
     renderHardwareBar();
     updateSummary();
+  }
+
+  function renderAiModels() {
+    if (!el.aiModelSelect) return;
+    const list = state.aiModels && state.aiModels.length
+      ? state.aiModels
+      : [{ id: 'realesr-animevideov3', label: 'Real-ESRGAN Fast (×2)', scale: 2, builtin: true }];
+    el.aiModelSelect.innerHTML = list
+      .map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label || m.id)}</option>`)
+      .join('');
+    const wanted = state.settings.aiModel || list[0].id;
+    const exists = list.some((m) => m.id === wanted);
+    el.aiModelSelect.value = exists ? wanted : list[0].id;
+    if (!exists) {
+      state.settings.aiModel = list[0].id;
+    }
+  }
+
+  async function refreshAiModels() {
+    if (typeof window.ups.listAiModels !== 'function') {
+      renderAiModels();
+      return;
+    }
+    try {
+      const res = await window.ups.listAiModels();
+      if (res && Array.isArray(res.models) && res.models.length) {
+        state.aiModels = res.models;
+      }
+    } catch (_) { /* ignore */ }
+    renderAiModels();
   }
 
   function isSoftwareGpuNames(names) {
@@ -891,7 +946,10 @@
       targetHeight: state.settings.targetHeight,
       mode: state.settings.mode,
       aiResource: state.settings.aiResource,
+      aiModel: state.settings.aiModel || 'realesr-animevideov3',
       quality: state.settings.quality,
+      codec: state.settings.codec || 'h264',
+      preserveStreams: state.settings.preserveStreams !== false,
       hwEncode: state.settings.hwEncode !== false,
     };
     if (allowTrim && state.trim.valid && state.trim.startSec !== null && state.trim.endSec !== null) {
@@ -1127,30 +1185,35 @@
     el.cmpDivider.setAttribute('aria-valuenow', String(Math.round(v)));
   }
 
-  async function openCompare() {
-    if (state.status !== 'done' || !state.info || !state.result || !state.result.outputPath) return;
-    if (state.compare.open) return;
-    const outputPath = state.result.outputPath;
-    const result = state.result;
-    state.compare.open = true;
-    state.compare.loaded = false;
-    el.compareModal.classList.remove('hidden');
+  function setCompareZoom(z) {
+    const zoom = [1, 2, 4].includes(Number(z)) ? Number(z) : 1;
+    state.compare.zoom = zoom;
+    el.compareStage.style.setProperty('--zoom', String(zoom));
+    if (el.cmpZoomGroup) {
+      el.cmpZoomGroup.querySelectorAll('.zoom-btn').forEach((b) => {
+        const active = Number(b.dataset.zoom) === zoom;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-checked', active ? 'true' : 'false');
+      });
+    }
+  }
+
+  async function fetchCompareFrame(outputPath, result, seekSec) {
     el.cmpLoading.classList.remove('hidden');
     el.cmpError.classList.add('hidden');
-    el.cmpBefore.removeAttribute('src');
-    el.cmpAfter.removeAttribute('src');
-    el.compareStage.style.aspectRatio = '';
-    state.compare.p = 50;
-    setComparePosition(50);
     el.compareSub.textContent = t('compareLoading');
+    const payload = {
+      inputPath: state.info.path,
+      outputPath,
+      targetHeight: result.targetHeight || state.settings.targetHeight,
+      info: state.info,
+    };
+    if (typeof seekSec === 'number' && Number.isFinite(seekSec) && seekSec >= 0) {
+      payload.timeSec = seekSec;
+    }
     let res;
     try {
-      res = await window.ups.compare({
-        inputPath: state.info.path,
-        outputPath,
-        targetHeight: result.targetHeight || state.settings.targetHeight,
-        info: state.info,
-      });
+      res = await window.ups.compare(payload);
     } catch (_) {
       res = { ok: false, error: 'PREVIEW_FAILED' };
     }
@@ -1171,10 +1234,38 @@
     el.cmpLoading.classList.add('hidden');
     el.cmpError.classList.add('hidden');
     state.compare.loaded = true;
+    const dur = Number(res.durationSec) || Number(state.info.durationSec) || 0;
+    const tSec = Number(res.timeSec) || 0;
+    state.compare.timeSec = tSec;
+    state.compare.durationSec = dur;
+    if (el.cmpTimeSlider) {
+      el.cmpTimeSlider.max = String(Math.max(0.2, dur));
+      el.cmpTimeSlider.value = String(tSec);
+    }
+    if (el.cmpTimeReadout) {
+      el.cmpTimeReadout.textContent = clockAscii(tSec);
+    }
     const outputLabel = result.mode === 'ai'
       ? t('compareOutAi')
       : (result.fallback ? t('compareOutFallback') : t('compareOutFast'));
-    el.compareSub.textContent = t('compareSubLine', fmtNum(Math.round(res.timeSec || 0)), outputLabel);
+    el.compareSub.textContent = t('compareSubLine', fmtNum(Math.round(tSec)), outputLabel);
+  }
+
+  async function openCompare() {
+    if (state.status !== 'done' || !state.info || !state.result || !state.result.outputPath) return;
+    if (state.compare.open) return;
+    const outputPath = state.result.outputPath;
+    const result = state.result;
+    state.compare.open = true;
+    state.compare.loaded = false;
+    el.compareModal.classList.remove('hidden');
+    el.cmpBefore.removeAttribute('src');
+    el.cmpAfter.removeAttribute('src');
+    el.compareStage.style.aspectRatio = '';
+    state.compare.p = 50;
+    setComparePosition(50);
+    setCompareZoom(1);
+    await fetchCompareFrame(outputPath, result, null);
   }
 
   function resetCompare() {
@@ -1182,12 +1273,14 @@
     state.compare.loaded = false;
     state.compare.dragging = false;
     state.compare.p = 50;
+    state.compare.zoom = 1;
     el.compareModal.classList.add('hidden');
     el.cmpBefore.removeAttribute('src');
     el.cmpAfter.removeAttribute('src');
     el.cmpError.classList.add('hidden');
     el.cmpError.textContent = t('compareError');
     el.compareStage.style.aspectRatio = '';
+    el.compareStage.style.setProperty('--zoom', '1');
   }
 
   function closeCompare() {
@@ -1327,6 +1420,46 @@
       const btn = e.target.closest('.seg-btn');
       if (btn) updateSetting({ quality: btn.dataset.value });
     });
+    if (el.codecGroup) {
+      el.codecGroup.addEventListener('click', (e) => {
+        const btn = e.target.closest('.seg-btn');
+        if (btn) updateSetting({ codec: btn.dataset.value });
+      });
+    }
+    if (el.preserveStreamsToggle) {
+      el.preserveStreamsToggle.addEventListener('change', () => {
+        updateSetting({ preserveStreams: !!el.preserveStreamsToggle.checked });
+      });
+    }
+    if (el.aiModelSelect) {
+      el.aiModelSelect.addEventListener('change', () => {
+        updateSetting({ aiModel: el.aiModelSelect.value });
+      });
+    }
+    if (el.openModelsDirBtn) {
+      el.openModelsDirBtn.addEventListener('click', () => {
+        if (typeof window.ups.openModelsDir === 'function') window.ups.openModelsDir();
+      });
+    }
+    if (el.refreshModelsBtn) {
+      el.refreshModelsBtn.addEventListener('click', () => refreshAiModels());
+    }
+    if (el.cmpZoomGroup) {
+      el.cmpZoomGroup.addEventListener('click', (e) => {
+        const btn = e.target.closest('.zoom-btn');
+        if (btn) setCompareZoom(Number(btn.dataset.zoom));
+      });
+    }
+    if (el.cmpTimeSlider) {
+      el.cmpTimeSlider.addEventListener('input', () => {
+        if (el.cmpTimeReadout) el.cmpTimeReadout.textContent = clockAscii(Number(el.cmpTimeSlider.value));
+      });
+      el.cmpTimeSlider.addEventListener('change', () => {
+        if (state.compare.open && state.result && state.result.outputPath) {
+          fetchCompareFrame(state.result.outputPath, state.result, Number(el.cmpTimeSlider.value));
+        }
+      });
+    }
     el.modeGroup.addEventListener('click', (e) => {
       const btn = e.target.closest('.mode-option');
       if (btn) updateSetting({ mode: btn.dataset.mode });
@@ -1414,6 +1547,7 @@
       showNotice('error', t('noToolsWarn'));
     }
     detectHardwareOnStartup();
+    refreshAiModels();
   }
 
   function exposeTestHooks() {
@@ -1437,6 +1571,7 @@
       compareOpen: !!state.compare.open && !el.compareModal.classList.contains('hidden'),
       compareLoaded: !!state.compare.loaded,
       compareP: state.compare.p,
+      compareZoom: state.compare.zoom,
       compareSub: el.compareSub.textContent,
       compareErrorVisible: !el.cmpError.classList.contains('hidden'),
       compareErrorText: el.cmpError.textContent,

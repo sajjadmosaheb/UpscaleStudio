@@ -5,9 +5,9 @@
 //! windows never flash. Reading stdout/stderr happens on dedicated threads to
 //! avoid pipe deadlocks.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -378,6 +378,134 @@ fn pump(mut pipe: impl Read, mut on_chunk: impl FnMut(&str)) {
             }
             Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => break,
+        }
+    }
+}
+
+/// Callback for piped child stdout chunks.
+pub type OutputCallback = Box<dyn FnMut(&str) + Send>;
+
+/// A child process with a writable `stdin` pipe and background stdout/stderr readers.
+///
+/// Used by pipelined AI mode to stream upscaled PNG frames directly into FFmpeg
+/// as batches complete, keeping temp disk usage bounded to a single batch.
+pub struct PipedChild {
+    stdin: Option<ChildStdin>,
+    slot: Arc<ProcessSlot>,
+    tail: Arc<Mutex<String>>,
+    out_thread: Option<std::thread::JoinHandle<()>>,
+    err_thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl PipedChild {
+    /// Spawns a child registered in `shared` with piped `stdin`, `stdout`, `stderr`.
+    pub fn spawn(
+        exe: &Path,
+        args: &[String],
+        cwd: Option<&Path>,
+        shared: &Arc<JobShared>,
+        on_stdout: Option<OutputCallback>,
+    ) -> std::io::Result<Self> {
+        let mut cmd = build_command(exe, args, cwd);
+        cmd.stdin(Stdio::piped());
+        let mut child = cmd.spawn()?;
+        let stdin = child.stdin.take();
+        let stdout_pipe = child.stdout.take();
+        let stderr_pipe = child.stderr.take();
+        let slot = Arc::new(ProcessSlot::new(child));
+        shared.register(&slot);
+        let tail = Arc::new(Mutex::new(String::new()));
+
+        let out_thread = stdout_pipe.map(|pipe| {
+            let mut cb = on_stdout;
+            std::thread::spawn(move || {
+                pump(pipe, |text| {
+                    if let Some(f) = cb.as_mut() {
+                        f(text);
+                    }
+                })
+            })
+        });
+        let err_thread = stderr_pipe.map(|pipe| {
+            let tail_ref = Arc::clone(&tail);
+            std::thread::spawn(move || {
+                pump(pipe, |text| {
+                    let mut guard = lock(&tail_ref);
+                    push_tail(&mut guard, text);
+                })
+            })
+        });
+
+        Ok(Self {
+            stdin,
+            slot,
+            tail,
+            out_thread,
+            err_thread,
+        })
+    }
+
+    /// Writes bytes to the child's `stdin` pipe.
+    pub fn write_all(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        let Some(stdin) = self.stdin.as_mut() else {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "stdin already closed",
+            ));
+        };
+        stdin.write_all(bytes)
+    }
+
+    /// Closes `stdin`, waits for the child to exit, and returns its exit code + stderr tail.
+    pub fn finish(mut self) -> StreamResult {
+        // Closing stdin signals EOF to ffmpeg image2pipe.
+        drop(self.stdin.take());
+        let code = loop {
+            let status = {
+                let mut guard = lock(&self.slot.child);
+                match guard.as_mut() {
+                    Some(child) => match child.try_wait() {
+                        Ok(Some(status)) => Some(status.code().unwrap_or(-1)),
+                        Ok(None) => None,
+                        Err(_) => Some(-1),
+                    },
+                    None => Some(-1),
+                }
+            };
+            if let Some(c) = status {
+                break c;
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        };
+        if let Some(mut child) = self.slot.take() {
+            let _ = child.wait();
+        }
+        if let Some(h) = self.out_thread.take() {
+            let _ = h.join();
+        }
+        if let Some(h) = self.err_thread.take() {
+            let _ = h.join();
+        }
+        let stderr = lock(&self.tail).clone();
+        StreamResult {
+            code,
+            stderr,
+            spawn_error: None,
+        }
+    }
+
+    /// Aborts the child immediately (used on error/cancel).
+    pub fn abort(mut self) {
+        drop(self.stdin.take());
+        self.slot.kill();
+        if let Some(mut child) = self.slot.take() {
+            let _ = child.wait();
+        }
+        if let Some(h) = self.out_thread.take() {
+            let _ = h.join();
+        }
+        if let Some(h) = self.err_thread.take() {
+            let _ = h.join();
         }
     }
 }

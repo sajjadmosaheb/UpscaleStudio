@@ -12,6 +12,7 @@ pub mod filters;
 pub mod hardware;
 pub mod jobs;
 pub mod logging;
+pub mod models;
 pub mod paths;
 pub mod probe;
 pub mod process;
@@ -27,9 +28,13 @@ pub use filters::{
     normalize_target_height, normalize_trim, parse_ai_gpu_lines, parse_ai_resource, parse_ratio,
     percent_from_time, pick_preview_time, AiModelSpec, AiResource, AudioMode, AudioStrategy,
     EncodeSettings, FfmpegProgress, FilterOutput, OutputDims, ProgressParse, Quality, RunMode,
-    TrimRange, AI_BATCH_SIZE, AI_FIRST_BATCH, AI_JOBS_DEFAULT, TARGET_HEIGHTS,
+    TrimRange, VideoCodec, AI_BATCH_SIZE, AI_FIRST_BATCH, AI_JOBS_DEFAULT, TARGET_HEIGHTS,
 };
 pub use hardware::{detect_hardware, HardwareCapabilities, HwEncoder};
+pub use models::{
+    discover_ai_models, parse_model_stem, resolve_ai_model, user_models_dir, AiModelEntry,
+    DEFAULT_AI_MODEL,
+};
 pub use probe::{format_fps, parse_fraction, parse_probe, probe_video, VideoInfo};
 pub use settings::{
     load_settings, sanitize, save_settings, save_settings_checked, Language, Settings,

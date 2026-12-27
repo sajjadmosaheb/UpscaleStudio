@@ -125,6 +125,32 @@ pub async fn pick_files() -> Value {
     }
 }
 
+/// Lists discovered built-in and user-added offline AI models.
+#[tauri::command]
+pub fn list_ai_models(state: State<'_, AppState>) -> Value {
+    let user_dir = upscale_core::user_models_dir(&state.paths.data_dir);
+    let models = match state.paths.tools_dir.as_deref() {
+        Some(tools) => upscale_core::discover_ai_models(tools, Some(&user_dir)),
+        None => Vec::new(),
+    };
+    json!({
+        "userModelsDir": user_dir.to_string_lossy().into_owned(),
+        "models": models,
+    })
+}
+
+/// Creates (if needed) and opens the local user AI models folder in the OS file manager.
+#[tauri::command]
+pub fn open_models_dir(state: State<'_, AppState>) -> Value {
+    let user_dir = upscale_core::user_models_dir(&state.paths.data_dir);
+    let _ = std::fs::create_dir_all(&user_dir);
+    let ok = open_impl(&user_dir.to_string_lossy());
+    json!({
+        "ok": ok,
+        "path": user_dir.to_string_lossy().into_owned(),
+    })
+}
+
 /// Probes and caches Vulkan GPU devices and verified FFmpeg hardware encoders.
 #[tauri::command]
 pub async fn detect_hardware(state: State<'_, AppState>) -> Result<Value, String> {

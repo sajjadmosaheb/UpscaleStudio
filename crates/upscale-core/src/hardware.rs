@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::filters::{is_software_gpu, parse_ai_gpu_lines, Quality};
+use crate::filters::{is_software_gpu, parse_ai_gpu_lines, Quality, VideoCodec};
 use crate::process::run_simple;
 use crate::tools::tool_path;
 
@@ -56,13 +56,26 @@ impl HwEncoder {
         }
     }
 
-    /// Exact FFmpeg `-c:v` codec name.
+    /// Exact FFmpeg `-c:v` codec name for H.264.
     pub fn ffmpeg_codec(self) -> &'static str {
-        match self {
-            Self::Nvenc => "h264_nvenc",
-            Self::Qsv => "h264_qsv",
-            Self::Amf => "h264_amf",
-            Self::Vaapi => "h264_vaapi",
+        self.ffmpeg_codec_for(VideoCodec::H264)
+    }
+
+    /// Exact FFmpeg `-c:v` codec name for a given [`VideoCodec`].
+    pub fn ffmpeg_codec_for(self, codec: VideoCodec) -> &'static str {
+        match (self, codec) {
+            (Self::Nvenc, VideoCodec::H264) => "h264_nvenc",
+            (Self::Nvenc, VideoCodec::H265) => "hevc_nvenc",
+            (Self::Nvenc, VideoCodec::Av1) => "av1_nvenc",
+            (Self::Qsv, VideoCodec::H264) => "h264_qsv",
+            (Self::Qsv, VideoCodec::H265) => "hevc_qsv",
+            (Self::Qsv, VideoCodec::Av1) => "av1_qsv",
+            (Self::Amf, VideoCodec::H264) => "h264_amf",
+            (Self::Amf, VideoCodec::H265) => "hevc_amf",
+            (Self::Amf, VideoCodec::Av1) => "av1_amf",
+            (Self::Vaapi, VideoCodec::H264) => "h264_vaapi",
+            (Self::Vaapi, VideoCodec::H265) => "hevc_vaapi",
+            (Self::Vaapi, VideoCodec::Av1) => "av1_vaapi",
         }
     }
 
@@ -82,9 +95,15 @@ impl HwEncoder {
         }
     }
 
-    /// Returns `-c:v` and quality-mapped encoder arguments for FFmpeg.
+    /// Returns `-c:v` and quality-mapped encoder arguments for FFmpeg (H.264).
     pub fn encode_args(self, quality: Quality) -> Vec<String> {
-        match self {
+        self.encode_args_for(VideoCodec::H264, quality)
+    }
+
+    /// Returns `-c:v` and quality-mapped encoder arguments for FFmpeg for any [`VideoCodec`].
+    pub fn encode_args_for(self, codec: VideoCodec, quality: Quality) -> Vec<String> {
+        let ff_codec = self.ffmpeg_codec_for(codec);
+        let mut args = match self {
             Self::Nvenc => {
                 let (preset, cq) = match quality {
                     Quality::Max => ("p6", "18"),
@@ -93,7 +112,7 @@ impl HwEncoder {
                 };
                 vec![
                     "-c:v".into(),
-                    "h264_nvenc".into(),
+                    ff_codec.into(),
                     "-preset".into(),
                     preset.into(),
                     "-rc".into(),
@@ -114,7 +133,7 @@ impl HwEncoder {
                 };
                 vec![
                     "-c:v".into(),
-                    "h264_qsv".into(),
+                    ff_codec.into(),
                     "-preset".into(),
                     preset.into(),
                     "-global_quality".into(),
@@ -131,7 +150,7 @@ impl HwEncoder {
                 };
                 vec![
                     "-c:v".into(),
-                    "h264_amf".into(),
+                    ff_codec.into(),
                     "-quality".into(),
                     q_mode.into(),
                     "-rc".into(),
@@ -150,9 +169,14 @@ impl HwEncoder {
                     Quality::Balanced => "20",
                     Quality::Fast => "23",
                 };
-                vec!["-c:v".into(), "h264_vaapi".into(), "-qp".into(), qp.into()]
+                vec!["-c:v".into(), ff_codec.into(), "-qp".into(), qp.into()]
             }
+        };
+        if codec == VideoCodec::H265 {
+            args.push("-tag:v".into());
+            args.push("hvc1".into());
         }
+        args
     }
 }
 
@@ -211,6 +235,10 @@ pub fn probe_vulkan_devices(tools_dir: &Path) -> Vec<String> {
     if !exe.is_file() {
         return Vec::new();
     }
+    let abs_exe = exe.canonicalize().unwrap_or(exe);
+    let abs_dir = tools_dir
+        .canonicalize()
+        .unwrap_or_else(|_| tools_dir.to_path_buf());
     let dummy_in = std::env::temp_dir().join("ups-gpu-probe-nonexistent.png");
     let dummy_out = std::env::temp_dir().join("ups-gpu-probe-nonexistent-out.png");
     let args: Vec<String> = vec![
@@ -223,7 +251,12 @@ pub fn probe_vulkan_devices(tools_dir: &Path) -> Vec<String> {
         "-s".into(),
         "2".into(),
     ];
-    let res = run_simple(&exe, &args, Some(tools_dir), Some(Duration::from_secs(5)));
+    let res = run_simple(
+        &abs_exe,
+        &args,
+        Some(&abs_dir),
+        Some(Duration::from_secs(5)),
+    );
     parse_ai_gpu_lines(&res.stderr)
 }
 

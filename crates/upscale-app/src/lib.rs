@@ -156,6 +156,7 @@ pub fn run() {
                 on_event,
                 on_done,
             ));
+            jobs.set_user_models_dir(upscale_core::user_models_dir(&data_dir));
 
             let state = AppState {
                 paths,
@@ -218,6 +219,8 @@ pub fn run() {
             commands::get_settings,
             commands::save_settings,
             commands::detect_hardware,
+            commands::list_ai_models,
+            commands::open_models_dir,
             commands::pick_file,
             commands::pick_files,
             commands::probe_video,
