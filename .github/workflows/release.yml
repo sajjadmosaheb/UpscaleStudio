@@ -60,6 +60,13 @@ jobs:
           name: artifacts-${{ matrix.target }}
           path: release-artifacts/*
 
+      - name: Upload Windows desktop exe (for portable zip staging only)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-desktop-exe
+          path: target/release/UpscaleStudio.exe
+
   publish-release:
     needs: build-cli-and-app
     if: startsWith(github.ref, 'refs/tags/v')
