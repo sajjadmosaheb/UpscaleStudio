@@ -3692,7 +3692,7 @@ checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
 
 [[package]]
 name = "upscale-app"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "rfd",
  "serde",
@@ -3705,7 +3705,7 @@ dependencies = [
 
 [[package]]
 name = "upscale-core"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "base64 0.22.1",
  "fs2",

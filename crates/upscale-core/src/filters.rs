@@ -734,6 +734,50 @@ pub fn etas_from_speed(time_us: Option<f64>, duration_us: f64, speed: Option<f64
     Some(remaining_us / 1e6 / speed)
 }
 
+/// Normalized time-trim window in seconds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TrimRange {
+    /// Start offset in seconds (`>= 0`).
+    pub start_sec: f64,
+    /// End offset in seconds (`> start_sec`).
+    pub end_sec: f64,
+    /// Effective clipped duration (`end_sec - start_sec`).
+    pub duration_sec: f64,
+}
+
+/// Normalizes optional trim bounds against a video's total duration.
+///
+/// Returns `None` when no effective trim is requested (e.g. full clip, invalid
+/// numbers, or inverted range where start >= end).
+pub fn normalize_trim(
+    start_sec: Option<f64>,
+    end_sec: Option<f64>,
+    total_duration_sec: f64,
+) -> Option<TrimRange> {
+    if !total_duration_sec.is_finite() || total_duration_sec <= 0.1 {
+        return None;
+    }
+    let start = start_sec
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .unwrap_or(0.0)
+        .min(total_duration_sec);
+    let end = end_sec
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .map(|v| v.min(total_duration_sec))
+        .unwrap_or(total_duration_sec);
+    if end - start < 0.1 {
+        return None;
+    }
+    if start <= 0.01 && (total_duration_sec - end) <= 0.05 {
+        return None;
+    }
+    Some(TrimRange {
+        start_sec: start,
+        end_sec: end,
+        duration_sec: end - start,
+    })
+}
+
 /// Picks a safe preview timestamp (seconds) for thumbnails and comparisons.
 pub fn pick_preview_time(duration_sec: f64) -> f64 {
     let d = if duration_sec.is_finite() && duration_sec > 0.0 {
@@ -755,6 +799,22 @@ mod tests {
     fn dims(width: u32, height: u32, sar: &str, rotation: f64, target: u32) -> (u32, u32) {
         let d = compute_output_size(width, height, sar, rotation, target).expect("valid dims");
         (d.width, d.height)
+    }
+
+    #[test]
+    fn trim_normalization_handles_bounds_and_noop_ranges() {
+        assert_eq!(normalize_trim(None, None, 10.0), None);
+        assert_eq!(normalize_trim(Some(0.0), Some(10.0), 10.0), None);
+        assert_eq!(normalize_trim(Some(5.0), Some(4.0), 10.0), None);
+        assert_eq!(normalize_trim(Some(5.0), Some(5.05), 10.0), None);
+        let t = normalize_trim(Some(2.0), Some(6.5), 10.0).unwrap();
+        assert!((t.start_sec - 2.0).abs() < 1e-6);
+        assert!((t.end_sec - 6.5).abs() < 1e-6);
+        assert!((t.duration_sec - 4.5).abs() < 1e-6);
+        // End beyond duration clamps to duration
+        let clamped = normalize_trim(Some(3.0), Some(99.0), 10.0).unwrap();
+        assert!((clamped.end_sec - 10.0).abs() < 1e-6);
+        assert!((clamped.duration_sec - 7.0).abs() < 1e-6);
     }
 
     #[test]

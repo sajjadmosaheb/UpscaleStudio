@@ -67,7 +67,9 @@
     },
     getSettings: () => invoke('get_settings'),
     saveSettings: (s) => invoke('save_settings', { settings: s }),
+    detectHardware: () => invoke('detect_hardware'),
     pickFile: () => invoke('pick_file'),
+    pickFiles: () => invoke('pick_files'),
     probe: (filePath) => invoke('probe_video', { filePath }),
     thumbnail: (filePath, timeSec) => invoke('make_thumbnail', { filePath, timeSec }),
     compare: (opts) => invoke('make_compare', { opts }),
@@ -97,7 +99,7 @@
             cb({ type: 'over' });
           } else if (p.type === 'drop') {
             const paths = Array.isArray(p.paths) ? p.paths : [];
-            cb({ type: 'drop', path: paths[0] || '' });
+            cb({ type: 'drop', path: paths[0] || '', paths });
           } else if (p.type === 'leave') {
             cb({ type: 'leave' });
           }

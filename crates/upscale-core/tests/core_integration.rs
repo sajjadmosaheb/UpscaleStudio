@@ -189,6 +189,7 @@ fn opts(input: &Path, mode: &str) -> JobOptions {
         target_height: Some(1080),
         ai_resource: None,
         quality: Some("fast".to_string()),
+        ..Default::default()
     }
 }
 
@@ -619,6 +620,7 @@ fn cancel_during_fast_job_removes_partial_output() {
             target_height: Some(2160),
             ai_resource: None,
             quality: Some("max".to_string()),
+            ..Default::default()
         })
         .expect("start cancel job");
     thread::sleep(Duration::from_millis(220));
@@ -951,6 +953,44 @@ fn ai_failure_falls_back_to_fast_mode_with_notice() {
     );
     // The forced failure happens before AI starts, so no ai stage may appear.
     assert!(progress.iter().all(|p| p["stage"] != "ai"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn detect_hardware_probes_vulkan_and_encoders_cleanly() {
+    let tools = require_tools();
+    let caps = upscale_core::detect_hardware(&tools);
+    assert_eq!(caps.preferred_encoder, caps.hw_encoders.first().copied());
+    if caps.has_hardware_gpu {
+        assert!(!caps.is_software_gpu);
+        assert!(caps.primary_gpu.is_some());
+    }
+}
+
+#[test]
+fn fast_mode_trim_produces_clipped_duration_and_reports_encoder() {
+    let tools = require_tools();
+    let _guard = env_guard();
+    clear_test_env();
+    let dir = work_dir("trim");
+    let main = make_main_clip(&tools, &dir);
+    let rec = Recorded::new(&tools);
+
+    let mut job_opts = opts(&main, "fast");
+    job_opts.trim_start_sec = Some(1.0);
+    job_opts.trim_end_sec = Some(2.5);
+    job_opts.hw_encode = Some(false);
+    let result = rec.start(job_opts);
+    assert_eq!(result["status"], "done", "trim result: {result}");
+    assert_eq!(result["encoderUsed"], "libx264");
+    let output = result["outputPath"].as_str().unwrap();
+    let probed = probe_video(&tools, output).expect("probe trimmed output");
+    assert!(
+        (1.1..=2.0).contains(&probed.duration_sec),
+        "expected ~1.5s trimmed duration, got {}",
+        probed.duration_sec
+    );
 
     let _ = fs::remove_dir_all(&dir);
 }

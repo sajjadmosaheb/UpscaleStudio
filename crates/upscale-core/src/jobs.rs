@@ -28,9 +28,11 @@ use crate::filters::{
     ai_batch_limit, ai_fast_model, ai_resource_plan, build_ai_encode_filter, build_fast_filter,
     build_output_name, choose_audio_strategy, choose_encode_settings, clamp_percent,
     etas_from_speed, extract_ai_progress_updates, extract_progress_updates, normalize_ai_jobs,
-    normalize_ai_tile, normalize_target_height, parse_ai_gpu_lines, parse_ai_resource,
-    percent_from_time, AiResource, AI_FIRST_BATCH, AI_JOBS_DEFAULT,
+    normalize_ai_tile, normalize_target_height, normalize_trim, parse_ai_gpu_lines,
+    parse_ai_resource, percent_from_time, AiResource, EncodeSettings, TrimRange, AI_FIRST_BATCH,
+    AI_JOBS_DEFAULT,
 };
+use crate::hardware::{probe_hw_encoders, HwEncoder};
 use crate::paths::{make_temp_dir, remove_dir_with_retry};
 use crate::probe::{probe_video, VideoInfo};
 use crate::process::{lock, run_streaming, JobShared, StreamOpts};
@@ -51,8 +53,14 @@ pub struct JobOptions {
     pub target_height: Option<u32>,
     /// AI resource profile (`auto`, `light` or `eco`); anything else is `auto`.
     pub ai_resource: Option<String>,
-    /// x264 quality preset (`max`, `balanced`, `fast`).
+    /// x264 / hardware quality preset (`max`, `balanced`, `fast`).
     pub quality: Option<String>,
+    /// Use verified hardware video encoding (NVENC/QSV/AMF/VAAPI) when available (default true).
+    pub hw_encode: Option<bool>,
+    /// Optional clip start time in seconds.
+    pub trim_start_sec: Option<f64>,
+    /// Optional clip end time in seconds.
+    pub trim_end_sec: Option<f64>,
 }
 
 impl JobOptions {
@@ -140,6 +148,8 @@ pub struct JobOutcome {
     pub quality: &'static str,
     /// True when AI failed and fast mode produced the output instead.
     pub fallback: bool,
+    /// Video encoder actually used (e.g. `"libx264"`, `"h264_nvenc"`, `"h264_vaapi"`).
+    pub encoder_used: String,
     /// Number of frames processed in AI mode.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frames_processed: Option<u32>,
@@ -273,6 +283,8 @@ pub struct JobManager {
     on_event: EventFn,
     on_done: DoneFn,
     ai: AiConfig,
+    /// Cached preferred hardware encoder (`None` = not probed yet).
+    hw_encoder_cache: Mutex<Option<Option<HwEncoder>>>,
     inner: Mutex<ManagerInner>,
 }
 
@@ -292,8 +304,26 @@ impl JobManager {
             on_event,
             on_done,
             ai: AiConfig::from_env(),
+            hw_encoder_cache: Mutex::new(None),
             inner: Mutex::new(ManagerInner::default()),
         }
+    }
+
+    /// Injects a pre-detected preferred hardware encoder so jobs don't re-probe.
+    pub fn set_preferred_hw_encoder(&self, encoder: Option<HwEncoder>) {
+        *lock(&self.hw_encoder_cache) = Some(encoder);
+    }
+
+    fn resolve_hw_encoder(&self, allow_hw: bool) -> Option<HwEncoder> {
+        if !allow_hw {
+            return None;
+        }
+        if let Some(cached) = *lock(&self.hw_encoder_cache) {
+            return cached;
+        }
+        let detected = probe_hw_encoders(&self.tools_dir).into_iter().next();
+        *lock(&self.hw_encoder_cache) = Some(detected);
+        detected
     }
 
     /// Returns true when a job is currently running.
@@ -450,6 +480,12 @@ impl JobManager {
         let ai_resource = options.normalized_ai_resource();
         let (ai_tile, ai_jobs) = ai_resource_plan(ai_resource, self.ai.tile, &self.ai.ai_jobs);
         let quality = options.quality.clone();
+        let trim = normalize_trim(
+            options.trim_start_sec,
+            options.trim_end_sec,
+            info.duration_sec,
+        );
+        let hw_encoder = self.resolve_hw_encoder(options.hw_encode.unwrap_or(true));
 
         self.progress(json!({
             "jobId": job.id,
@@ -471,6 +507,8 @@ impl JobManager {
             ai_resource,
             ai_tile,
             ai_jobs,
+            trim,
+            hw_encoder,
         };
 
         let outcome = if mode == "ai" {
@@ -517,7 +555,12 @@ impl JobManager {
             return Err(CoreError::cancelled());
         }
         let enc = choose_encode_settings(ctx.quality.as_deref());
-        let audio = choose_audio_strategy(ctx.info.audio_codec.as_deref());
+        let audio = if ctx.trim.is_some() && ctx.info.has_audio {
+            // Re-encode audio when trimming to avoid keyframe cut drift.
+            choose_audio_strategy(Some("pcm"))
+        } else {
+            choose_audio_strategy(ctx.info.audio_codec.as_deref())
+        };
         let out = build_fast_filter(
             ctx.info.width,
             ctx.info.height,
@@ -529,89 +572,69 @@ impl JobManager {
             p.exists()
         });
         let out_path_str = out_path.to_string_lossy().into_owned();
-        let duration_us = (ctx.info.duration_sec * 1e6).round().max(1.0);
+        let effective_duration = ctx
+            .trim
+            .map(|t| t.duration_sec)
+            .unwrap_or(ctx.info.duration_sec);
+        let duration_us = (effective_duration * 1e6).round().max(1.0);
 
-        let mut args: Vec<String> = vec![
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-nostats",
-            "-i",
-            &ctx.input_path,
-            "-map",
-            "0:v:0",
-        ]
-        .into_iter()
-        .map(str::to_string)
-        .collect();
-        if ctx.info.has_audio {
-            args.push("-map".to_string());
-            args.push("0:a:0".to_string());
-        }
-        args.extend(
-            [
-                "-map_metadata",
-                "0",
-                "-vf",
-                &out.filter,
-                "-fps_mode",
-                "passthrough",
-                "-c:v",
-                "libx264",
-                "-preset",
-                enc.preset,
-                "-crf",
-            ]
-            .into_iter()
-            .map(str::to_string),
-        );
-        args.push(enc.crf.to_string());
-        args.extend(["-pix_fmt", "yuv420p"].into_iter().map(str::to_string));
-        args.extend(audio.args.iter().map(|s| s.to_string()));
-        args.extend(
-            [
-                "-movflags",
-                "+faststart",
-                "-progress",
-                "pipe:1",
-                "-y",
-                &out_path_str,
-            ]
-            .into_iter()
-            .map(str::to_string),
-        );
-
-        let mut buf = String::new();
-        let mut on_stdout = |chunk: &str| {
-            buf.push_str(chunk);
-            let parsed = extract_progress_updates(&buf);
-            buf = parsed.rest;
-            for update in parsed.updates {
-                let percent = if update.done {
-                    100.0
-                } else {
-                    percent_from_time(update.time_us, duration_us)
-                };
-                let eta = etas_from_speed(update.time_us, duration_us, update.speed);
-                self.progress(json!({
-                    "jobId": ctx.job_id,
-                    "percent": clamp_percent(percent),
-                    "stage": "encode",
-                    "speed": update.speed,
-                    "etaSeconds": eta,
-                    "mode": "fast",
-                }));
-            }
+        let ffmpeg = tool_path(&self.tools_dir, "ffmpeg");
+        let run_encode = |hw: Option<HwEncoder>| {
+            let args =
+                build_fast_ffmpeg_args(ctx, &out.filter, enc, &audio.args, &out_path_str, hw);
+            let mut buf = String::new();
+            let mut on_stdout = |chunk: &str| {
+                buf.push_str(chunk);
+                let parsed = extract_progress_updates(&buf);
+                buf = parsed.rest;
+                for update in parsed.updates {
+                    let percent = if update.done {
+                        100.0
+                    } else {
+                        percent_from_time(update.time_us, duration_us)
+                    };
+                    let eta = etas_from_speed(update.time_us, duration_us, update.speed);
+                    self.progress(json!({
+                        "jobId": ctx.job_id,
+                        "percent": clamp_percent(percent),
+                        "stage": "encode",
+                        "speed": update.speed,
+                        "etaSeconds": eta,
+                        "mode": "fast",
+                    }));
+                }
+            };
+            run_streaming(
+                &ffmpeg,
+                &args,
+                &ctx.shared,
+                StreamOpts {
+                    on_stdout: Some(&mut on_stdout),
+                    ..Default::default()
+                },
+            )
         };
-        let res = run_streaming(
-            &tool_path(&self.tools_dir, "ffmpeg"),
-            &args,
-            &ctx.shared,
-            StreamOpts {
-                on_stdout: Some(&mut on_stdout),
-                ..Default::default()
-            },
-        );
+
+        let mut encoder_used = ctx
+            .hw_encoder
+            .map(|e| e.ffmpeg_codec().to_string())
+            .unwrap_or_else(|| "libx264".to_string());
+        let mut res = run_encode(ctx.hw_encoder);
+        if !ctx.shared.is_cancelled() && (res.code != 0 || !out_path.is_file()) {
+            if let Some(hw) = ctx.hw_encoder {
+                let _ = fs::remove_file(&out_path);
+                self.event(
+                    "encode:hw-fallback",
+                    &json!({
+                        "jobId": ctx.job_id,
+                        "failedEncoder": hw.ffmpeg_codec(),
+                        "detail": res.stderr.trim().chars().take(300).collect::<String>(),
+                    }),
+                );
+                encoder_used = "libx264".to_string();
+                res = run_encode(None);
+            }
+        }
 
         if ctx.shared.is_cancelled() {
             let _ = fs::remove_file(&out_path);
@@ -634,6 +657,7 @@ impl JobManager {
             target_height: ctx.target_height,
             quality: enc.quality.as_str(),
             fallback,
+            encoder_used,
             frames_processed: None,
             ai_stats: None,
         })
@@ -670,11 +694,26 @@ impl JobManager {
             }
         }
 
+        let fps = if ctx.info.fps > 0.0 {
+            ctx.info.fps
+        } else {
+            25.0
+        };
+        let effective_duration = ctx
+            .trim
+            .map(|t| t.duration_sec)
+            .unwrap_or(ctx.info.duration_sec);
+        let total_frames = if let Some(t) = ctx.trim {
+            (t.duration_sec * fps).round().max(1.0) as u32
+        } else {
+            ctx.info.frame_count_estimate.max(1)
+        };
+
         // Rough temp-space estimate: every extracted and upscaled PNG frame is kept
         // until the job ends. Not enough room means an automatic fallback to fast
         // mode instead of filling the disk and failing during encode.
         {
-            let frames = f64::from(ctx.info.frame_count_estimate.max(1));
+            let frames = f64::from(total_frames);
             let scale = f64::from(model.scale);
             let sw = (f64::from(ctx.info.width) * scale).round();
             let sh = (f64::from(ctx.info.height) * scale).round();
@@ -710,13 +749,7 @@ impl JobManager {
                 .map_err(|e| CoreError::new("AI_FAILED", format!("temp dir failed: {e}")))?;
         }
 
-        let total_frames = ctx.info.frame_count_estimate.max(1);
-        let fps = if ctx.info.fps > 0.0 {
-            ctx.info.fps
-        } else {
-            25.0
-        };
-        let duration_us = (ctx.info.duration_sec * 1e6).round().max(1.0);
+        let duration_us = (effective_duration * 1e6).round().max(1.0);
 
         /* --- Stage 1: streaming frame extraction (overlaps with AI) --- */
         let extract_started = Instant::now();
@@ -740,27 +773,42 @@ impl JobManager {
             let extract_err = Arc::clone(&extract_err);
             let ai_started = Arc::clone(&ai_started);
             let stage_gate = Arc::clone(&stage_gate);
+            let trim = ctx.trim;
             let handle = thread::spawn(move || {
                 let pattern = in_dir.join("%08d.png").to_string_lossy().into_owned();
-                let args: Vec<String> = vec![
+                let mut args: Vec<String> = vec![
                     "-hide_banner".into(),
                     "-loglevel".into(),
                     "error".into(),
                     "-nostats".into(),
-                    "-i".into(),
-                    input_path,
-                    "-map".into(),
-                    "0:v:0".into(),
-                    "-fps_mode".into(),
-                    "passthrough".into(),
-                    "-start_number".into(),
-                    "1".into(),
-                    "-compression_level".into(),
-                    "1".into(),
-                    "-progress".into(),
-                    "pipe:1".into(),
-                    pattern,
                 ];
+                if let Some(t) = trim {
+                    args.push("-ss".into());
+                    args.push(format!("{:.3}", t.start_sec));
+                }
+                args.push("-i".into());
+                args.push(input_path);
+                if let Some(t) = trim {
+                    args.push("-t".into());
+                    args.push(format!("{:.3}", t.duration_sec));
+                }
+                args.extend(
+                    [
+                        "-map",
+                        "0:v:0",
+                        "-fps_mode",
+                        "passthrough",
+                        "-start_number",
+                        "1",
+                        "-compression_level",
+                        "1",
+                        "-progress",
+                        "pipe:1",
+                    ]
+                    .into_iter()
+                    .map(str::to_string),
+                );
+                args.push(pattern);
                 let mut buf = String::new();
                 let mut on_stdout = |chunk: &str| {
                     buf.push_str(chunk);
@@ -1119,7 +1167,11 @@ impl JobManager {
 
         /* --- Stage 3: encode upscaled frames + original audio --- */
         let enc = choose_encode_settings(ctx.quality.as_deref());
-        let audio = choose_audio_strategy(ctx.info.audio_codec.as_deref());
+        let audio = if ctx.trim.is_some() && ctx.info.has_audio {
+            choose_audio_strategy(Some("pcm"))
+        } else {
+            choose_audio_strategy(ctx.info.audio_codec.as_deref())
+        };
         let out = build_ai_encode_filter(
             ctx.info.width,
             ctx.info.height,
@@ -1132,58 +1184,7 @@ impl JobManager {
         });
         let out_path_str = out_path.to_string_lossy().into_owned();
         let duration_out_us = ((f64::from(done_count) / fps) * 1e6).round().max(1.0);
-
-        let mut args: Vec<String> = vec![
-            "-hide_banner".into(),
-            "-loglevel".into(),
-            "error".into(),
-            "-nostats".into(),
-            "-framerate".into(),
-            format_fps_arg(fps),
-            "-start_number".into(),
-            "1".into(),
-            "-i".into(),
-            out_dir.join("%08d.png").to_string_lossy().into_owned(),
-            "-i".into(),
-            ctx.input_path.clone(),
-            "-map".into(),
-            "0:v:0".into(),
-        ];
-        if ctx.info.has_audio {
-            args.push("-map".into());
-            args.push("1:a:0".into());
-        }
-        args.extend(
-            [
-                "-map_metadata",
-                "1",
-                "-vf",
-                &out.filter,
-                "-c:v",
-                "libx264",
-                "-preset",
-                enc.preset,
-                "-crf",
-            ]
-            .into_iter()
-            .map(str::to_string),
-        );
-        args.push(enc.crf.to_string());
-        args.extend(["-pix_fmt", "yuv420p"].into_iter().map(str::to_string));
-        args.extend(audio.args.iter().map(|s| s.to_string()));
-        args.extend(
-            [
-                "-shortest",
-                "-movflags",
-                "+faststart",
-                "-progress",
-                "pipe:1",
-                "-y",
-            ]
-            .into_iter()
-            .map(str::to_string),
-        );
-        args.push(out_path_str.clone());
+        let frames_pattern = out_dir.join("%08d.png").to_string_lossy().into_owned();
 
         self.progress(json!({
             "jobId": ctx.job_id,
@@ -1194,37 +1195,70 @@ impl JobManager {
             "mode": "ai",
         }));
         let encode_started = Instant::now();
-        let mut buf = String::new();
-        let mut on_stdout = |chunk: &str| {
-            buf.push_str(chunk);
-            let parsed = extract_progress_updates(&buf);
-            buf = parsed.rest;
-            for update in parsed.updates {
-                let pct = if update.done {
-                    100.0
-                } else {
-                    percent_from_time(update.time_us, duration_out_us)
-                };
-                let eta = etas_from_speed(update.time_us, duration_out_us, update.speed);
-                self.progress(json!({
-                    "jobId": ctx.job_id,
-                    "percent": clamp_percent(90.0 + pct * 0.1),
-                    "stage": "encode",
-                    "speed": update.speed,
-                    "etaSeconds": eta,
-                    "mode": "ai",
-                }));
-            }
+        let run_stage3 = |hw: Option<HwEncoder>| {
+            let args = build_ai_encode_ffmpeg_args(
+                ctx,
+                fps,
+                &frames_pattern,
+                &out.filter,
+                enc,
+                &audio.args,
+                &out_path_str,
+                hw,
+            );
+            let mut buf = String::new();
+            let mut on_stdout = |chunk: &str| {
+                buf.push_str(chunk);
+                let parsed = extract_progress_updates(&buf);
+                buf = parsed.rest;
+                for update in parsed.updates {
+                    let pct = if update.done {
+                        100.0
+                    } else {
+                        percent_from_time(update.time_us, duration_out_us)
+                    };
+                    let eta = etas_from_speed(update.time_us, duration_out_us, update.speed);
+                    self.progress(json!({
+                        "jobId": ctx.job_id,
+                        "percent": clamp_percent(90.0 + pct * 0.1),
+                        "stage": "encode",
+                        "speed": update.speed,
+                        "etaSeconds": eta,
+                        "mode": "ai",
+                    }));
+                }
+            };
+            run_streaming(
+                &ffmpeg,
+                &args,
+                &ctx.shared,
+                StreamOpts {
+                    on_stdout: Some(&mut on_stdout),
+                    ..Default::default()
+                },
+            )
         };
-        let enc_res = run_streaming(
-            &tool_path(&self.tools_dir, "ffmpeg"),
-            &args,
-            &ctx.shared,
-            StreamOpts {
-                on_stdout: Some(&mut on_stdout),
-                ..Default::default()
-            },
-        );
+
+        let mut encoder_used = ctx
+            .hw_encoder
+            .map(|e| e.ffmpeg_codec().to_string())
+            .unwrap_or_else(|| "libx264".to_string());
+        let mut enc_res = run_stage3(ctx.hw_encoder);
+        if !ctx.shared.is_cancelled() && (enc_res.code != 0 || !out_path.is_file()) {
+            if let Some(hw) = ctx.hw_encoder {
+                let _ = fs::remove_file(&out_path);
+                self.event(
+                    "encode:hw-fallback",
+                    &json!({
+                        "jobId": ctx.job_id,
+                        "failedEncoder": hw.ffmpeg_codec(),
+                        "detail": enc_res.stderr.trim().chars().take(300).collect::<String>(),
+                    }),
+                );
+                encoder_used = "libx264".to_string();
+                enc_res = run_stage3(None);
+            }
+        }
 
         if ctx.shared.is_cancelled() {
             let _ = fs::remove_file(&out_path);
@@ -1281,6 +1315,7 @@ impl JobManager {
             target_height: ctx.target_height,
             quality: enc.quality.as_str(),
             fallback: false,
+            encoder_used,
             frames_processed: Some(done_count),
             ai_stats: Some(ai_stats),
         })
@@ -1414,6 +1449,157 @@ impl Drop for ExtractionGuard {
     }
 }
 
+fn build_fast_ffmpeg_args(
+    ctx: &JobContext,
+    filter: &str,
+    enc: EncodeSettings,
+    audio_args: &[&str],
+    out_path_str: &str,
+    hw: Option<HwEncoder>,
+) -> Vec<String> {
+    let mut args: Vec<String> = vec![
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-nostats".into(),
+    ];
+    if let Some(hw_enc) = hw {
+        args.extend(hw_enc.pre_input_args());
+    }
+    if let Some(t) = ctx.trim {
+        args.push("-ss".into());
+        args.push(format!("{:.3}", t.start_sec));
+    }
+    args.push("-i".into());
+    args.push(ctx.input_path.clone());
+    if let Some(t) = ctx.trim {
+        args.push("-t".into());
+        args.push(format!("{:.3}", t.duration_sec));
+    }
+    args.extend(["-map".into(), "0:v:0".into()]);
+    if ctx.info.has_audio {
+        args.push("-map".into());
+        args.push("0:a:0".into());
+    }
+    let vf = match hw.and_then(HwEncoder::vf_suffix) {
+        Some(suffix) => format!("{filter},{suffix}"),
+        None => filter.to_string(),
+    };
+    args.extend(
+        ["-map_metadata", "0", "-vf", &vf, "-fps_mode", "passthrough"]
+            .into_iter()
+            .map(str::to_string),
+    );
+    if let Some(hw_enc) = hw {
+        args.extend(hw_enc.encode_args(enc.quality));
+    } else {
+        args.extend([
+            "-c:v".into(),
+            "libx264".into(),
+            "-preset".into(),
+            enc.preset.into(),
+            "-crf".into(),
+            enc.crf.to_string(),
+            "-pix_fmt".into(),
+            "yuv420p".into(),
+        ]);
+    }
+    args.extend(audio_args.iter().map(|s| (*s).to_string()));
+    args.extend(
+        [
+            "-movflags",
+            "+faststart",
+            "-progress",
+            "pipe:1",
+            "-y",
+            out_path_str,
+        ]
+        .into_iter()
+        .map(str::to_string),
+    );
+    args
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_ai_encode_ffmpeg_args(
+    ctx: &JobContext,
+    fps: f64,
+    frames_pattern: &str,
+    filter: &str,
+    enc: EncodeSettings,
+    audio_args: &[&str],
+    out_path_str: &str,
+    hw: Option<HwEncoder>,
+) -> Vec<String> {
+    let mut args: Vec<String> = vec![
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-nostats".into(),
+    ];
+    if let Some(hw_enc) = hw {
+        args.extend(hw_enc.pre_input_args());
+    }
+    args.extend([
+        "-framerate".into(),
+        format_fps_arg(fps),
+        "-start_number".into(),
+        "1".into(),
+        "-i".into(),
+        frames_pattern.into(),
+    ]);
+    if let Some(t) = ctx.trim {
+        args.push("-ss".into());
+        args.push(format!("{:.3}", t.start_sec));
+        args.push("-t".into());
+        args.push(format!("{:.3}", t.duration_sec));
+    }
+    args.extend([
+        "-i".into(),
+        ctx.input_path.clone(),
+        "-map".into(),
+        "0:v:0".into(),
+    ]);
+    if ctx.info.has_audio {
+        args.push("-map".into());
+        args.push("1:a:0".into());
+    }
+    let vf = match hw.and_then(HwEncoder::vf_suffix) {
+        Some(suffix) => format!("{filter},{suffix}"),
+        None => filter.to_string(),
+    };
+    args.extend(["-map_metadata".into(), "1".into(), "-vf".into(), vf]);
+    if let Some(hw_enc) = hw {
+        args.extend(hw_enc.encode_args(enc.quality));
+    } else {
+        args.extend([
+            "-c:v".into(),
+            "libx264".into(),
+            "-preset".into(),
+            enc.preset.into(),
+            "-crf".into(),
+            enc.crf.to_string(),
+            "-pix_fmt".into(),
+            "yuv420p".into(),
+        ]);
+    }
+    args.extend(audio_args.iter().map(|s| (*s).to_string()));
+    args.extend(
+        [
+            "-shortest",
+            "-movflags",
+            "+faststart",
+            "-progress",
+            "pipe:1",
+            "-y",
+            out_path_str,
+        ]
+        .into_iter()
+        .map(str::to_string),
+    );
+    args
+}
+
 struct JobContext {
     job_id: u64,
     started: Instant,
@@ -1425,6 +1611,8 @@ struct JobContext {
     ai_resource: AiResource,
     ai_tile: Option<u32>,
     ai_jobs: String,
+    trim: Option<TrimRange>,
+    hw_encoder: Option<HwEncoder>,
 }
 
 #[cfg(test)]
@@ -1500,6 +1688,7 @@ mod tests {
             target_height: Some(2160),
             ai_resource: Some("eco".into()),
             quality: Some("max".into()),
+            ..Default::default()
         };
         assert_eq!(opts.normalized_mode(), "ai");
         assert_eq!(opts.normalized_ai_resource(), AiResource::Eco);

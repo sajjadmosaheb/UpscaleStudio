@@ -9,6 +9,7 @@
 pub mod compare;
 pub mod error;
 pub mod filters;
+pub mod hardware;
 pub mod jobs;
 pub mod logging;
 pub mod paths;
@@ -23,10 +24,13 @@ pub use filters::{
     build_output_name, choose_audio_strategy, choose_encode_settings, clamp_percent,
     compute_output_size, etas_from_speed, extract_ai_progress_updates, extract_progress_updates,
     is_software_gpu, normalize_ai_jobs, normalize_ai_tile, normalize_rotation,
-    normalize_target_height, parse_ai_gpu_lines, parse_ai_resource, parse_ratio, percent_from_time,
-    pick_preview_time, AiModelSpec, AiResource, AudioMode, AudioStrategy, EncodeSettings,
-    FfmpegProgress, FilterOutput, OutputDims, ProgressParse, Quality, RunMode, AI_BATCH_SIZE,
-    AI_FIRST_BATCH, AI_JOBS_DEFAULT, TARGET_HEIGHTS,
+    normalize_target_height, normalize_trim, parse_ai_gpu_lines, parse_ai_resource, parse_ratio,
+    percent_from_time, pick_preview_time, AiModelSpec, AiResource, AudioMode, AudioStrategy,
+    EncodeSettings, FfmpegProgress, FilterOutput, OutputDims, ProgressParse, Quality, RunMode,
+    TrimRange, AI_BATCH_SIZE, AI_FIRST_BATCH, AI_JOBS_DEFAULT, TARGET_HEIGHTS,
 };
+pub use hardware::{detect_hardware, HardwareCapabilities, HwEncoder};
 pub use probe::{format_fps, parse_fraction, parse_probe, probe_video, VideoInfo};
-pub use settings::{load_settings, sanitize, save_settings, save_settings_checked, Settings};
+pub use settings::{
+    load_settings, sanitize, save_settings, save_settings_checked, Language, Settings,
+};

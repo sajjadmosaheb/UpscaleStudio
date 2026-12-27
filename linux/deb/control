@@ -1,5 +1,5 @@
 Package: upscalestudio
-Version: 1.0.1
+Version: 1.1.0
 Architecture: amd64
 Maintainer: UpscaleStudio <upscalestudio@localhost>
 Depends: @DEPENDS@

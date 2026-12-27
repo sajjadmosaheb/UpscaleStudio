@@ -29,13 +29,17 @@ Rewritten from the ground up with a **Rust** processing core and a **Tauri 2** n
 
 - **100% Offline & Private** — Everything runs locally on your machine. No cloud uploads, no accounts, no internet required.
 - **Rust + Tauri 2 Architecture** — Native performance, low memory footprint, and a much smaller bundle size than Electron-based wrappers.
+- **Pre-Start GPU Detection & Hardware Encoding (`NVENC` / `QSV` / `AMF` / `VAAPI`)** — Detects Vulkan GPUs and verified hardware video encoders before you start, with automatic transparent fallback to `libx264`.
 - **AI Super-Resolution (Real-ESRGAN)** — Reconstructs fine details and textures using `realesr-animevideov3` (×2). Blazingly fast on a Vulkan-capable GPU, and still works on CPU/software Vulkan.
 - **AI Resource Profiles** — Choose between **Auto**, **Light** (tile 192), and **Eco** (tile 128) to keep CPU and RAM usage comfortable on systems without a discrete GPU.
 - **Fast Filter Mode (No GPU Required)** — Instant Lanczos scaling + gentle sharpening/cleanup when you need quick results on any hardware. Automatic fallback to fast mode if AI is unavailable.
+- **Time Trim & Batch Queue** — Upscale only the clip range you need (`Start` → `End`) or drop multiple videos to process them sequentially.
 - **Real-Time Progress & ETA** — Live frame counter, active frame percentage, elapsed timer, and accurate ETA.
 - **Before / After Comparison** — Interactive split-screen slider comparing real upscaled frames against the original video.
+- **Bilingual UI (`FA / EN`)** — Instant switching between Persian (RTL) and English (LTR) interfaces.
 - **Cross-Platform** — Prebuilt packages for **Linux** (`.deb`, `.AppImage`) and **Windows** (portable `.zip`).
-- **Persian RTL UI** — Clean dark interface designed natively for Persian (RTL) with Vazirmatn typography.
+
+See [**ROADMAP.md**](ROADMAP.md) for upcoming features (zero-disk pipelined AI streaming, Compare 2.0 with zoom, H.265/AV1, standalone Rust CLI, modular AI models, and macOS Apple Silicon).
 
 ---
 
@@ -149,12 +153,14 @@ WIN_TOOLS_SRC=/path/to/tools/win32-x64 scripts/build-windows.sh
 
 - **کاملاً آفلاین و خصوصی:** تمام پردازش‌ها روی سیستم خودتان انجام می‌شود؛ بدون نیاز به اینترنت و بدون آپلود ویدیو به هیچ سروری.
 - **ساخته‌شده با Rust و Tauri 2:** سریع، سبک، پایدار و کم‌مصرف.
+- **رابط کاربری دوزبانه (`FA / EN`):** تغییر لحظه‌ای بین فارسی (راست‌به‌چپ) و انگلیسی (چپ‌به‌راست).
+- **تشخیص سخت‌افزار قبل از شروع + کدگذاری سخت‌افزاری:** شناسایی کارت گرافیک Vulkan و پشتیبانی از کدگذاری سخت‌افزاری `NVENC / QSV / AMF / VAAPI` با fallback خودکار به `x264`.
+- **برش زمانی (Trim) و صف پردازش دسته‌ای (Batch Queue):** ارتقای فقط بازهٔ زمانی دلخواه از ویدیو، یا رها کردن چند ویدیو برای پردازش پشت‌سرهم.
 - **ارتقای کیفیت با هوش مصنوعی (Real-ESRGAN):** بازسازی جزئیات و بافت تصویر با مدل `realesr-animevideov3`. روی کارت‌های گرافیک سازگار با **Vulkan** بسیار سریع عمل می‌کند و روی سیستم‌های بدون گرافیک مجزا (CPU) نیز قابل استفاده است.
 - **پروفایل‌های مصرف منابع هوش مصنوعی:** سه حالت **خودکار**، **کم‌مصرف** و **خیلی کم** برای کنترل فشار روی CPU و رم در سیستم‌های ضعیف‌تر یا بدون GPU.
 - **حالت بهبود سریع فیلتری (بدون نیاز به GPU):** مقیاس‌بندی Lanczos و شارپ‌سازی ملایم روی هر سیستمی؛ اگر GPU در دسترس نباشد، برنامه به‌صورت خودکار به این حالت برمی‌گردد.
-- **نمایش دقیق پیشرفت:** نمایش شماره فریم، درصد فریم جاری، زمان سپری‌شده و تخمین زمان باقی‌مانده (ETA).
-- **مقایسه واقعی قبل و بعد:** اسلایدر تعاملی برای مقایسه مستقیم فریم اصلی با خروجی ارتقایافته.
-- **پشتیبانی از لینوکس و ویندوز:** آماده اجرا بدون نیاز به تنظیمات پیچیده.
+- **نمایش دقیق پیشرفت و مقایسه واقعی قبل و بعد:** نمایش شماره فریم، درصد فریم جاری، ETA و اسلایدر مقایسه مستقیم.
+- **پشتیبانی از لینوکس و ویندوز:** آماده اجرا بدون نیاز به تنظیمات پیچیده. برای دیدن ویژگی‌های آینده [**ROADMAP.md**](ROADMAP.md) را ببینید.
 
 ### دانلود و نصب
 

@@ -79,14 +79,14 @@ pub fn save_settings(state: State<'_, AppState>, settings: Value) -> Value {
     serde_json::to_value(saved).unwrap_or(Value::Null)
 }
 
-/// Opens the native video file picker.
+/// Opens the native video file picker (single file).
 #[tauri::command]
 pub async fn pick_file() -> Value {
     let picked = tauri::async_runtime::spawn_blocking(|| {
         rfd::FileDialog::new()
-            .set_title("انتخاب ویدیو")
-            .add_filter("فایل‌های ویدیویی", VIDEO_EXTENSIONS)
-            .add_filter("همه فایل‌ها", &["*"])
+            .set_title("Select Video / انتخاب ویدیو")
+            .add_filter("Video Files", VIDEO_EXTENSIONS)
+            .add_filter("All Files", &["*"])
             .pick_file()
     })
     .await;
@@ -97,6 +97,67 @@ pub async fn pick_file() -> Value {
         }),
         _ => json!({ "canceled": true }),
     }
+}
+
+/// Opens the native video file picker allowing multiple selections for batch queuing.
+#[tauri::command]
+pub async fn pick_files() -> Value {
+    let picked = tauri::async_runtime::spawn_blocking(|| {
+        rfd::FileDialog::new()
+            .set_title("Select Videos / انتخاب ویدیوها")
+            .add_filter("Video Files", VIDEO_EXTENSIONS)
+            .add_filter("All Files", &["*"])
+            .pick_files()
+    })
+    .await;
+    match picked {
+        Ok(Some(paths)) if !paths.is_empty() => {
+            let list: Vec<String> = paths
+                .into_iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect();
+            json!({
+                "canceled": false,
+                "paths": list,
+            })
+        }
+        _ => json!({ "canceled": true, "paths": [] }),
+    }
+}
+
+/// Probes and caches Vulkan GPU devices and verified FFmpeg hardware encoders.
+#[tauri::command]
+pub async fn detect_hardware(state: State<'_, AppState>) -> Result<Value, String> {
+    {
+        let guard = state
+            .hardware
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if let Some(cached) = guard.as_ref() {
+            return Ok(serde_json::to_value(cached).unwrap_or(Value::Null));
+        }
+    }
+    let Some(tools) = state.paths.tools_dir.clone() else {
+        let empty = upscale_core::HardwareCapabilities::default();
+        return Ok(serde_json::to_value(empty).unwrap_or(Value::Null));
+    };
+    let caps = tauri::async_runtime::spawn_blocking(move || upscale_core::detect_hardware(&tools))
+        .await
+        .unwrap_or_default();
+    state.jobs.set_preferred_hw_encoder(caps.preferred_encoder);
+    log_event(
+        &state.paths.log_path,
+        "hardware:detected",
+        &serde_json::to_value(&caps).unwrap_or(Value::Null),
+    );
+    {
+        let mut guard = state
+            .hardware
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        *guard = Some(caps.clone());
+    }
+    Ok(serde_json::to_value(caps).unwrap_or(Value::Null))
 }
 
 /// Probes a video file with ffprobe.

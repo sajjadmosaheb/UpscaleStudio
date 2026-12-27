@@ -1,31 +1,34 @@
 'use strict';
 
 /**
- * app.js — منطق رابط کاربری UpscaleStudio
- * تمام ارتباط با سیستم از طریق window.ups (preload) انجام می‌شود.
+ * app.js — UpscaleStudio UI logic
+ * Communicates with the Rust/Tauri core exclusively through window.ups.
  */
 
 (function () {
-  const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+  const i18n = window.upsI18n;
+  const t = (key, ...args) => i18n.t(key, ...args);
+  const fmtNum = (val) => i18n.fmtNum(val);
 
-  const QUALITY_LABELS = { max: 'حداکثر', balanced: 'متعادل', fast: 'کم‌حجم' };
-  const MODE_LABELS = { fast: 'بهبود سریع فیلتری (بدون هوش مصنوعی)', ai: 'هوش مصنوعی Real-ESRGAN' };
   const RES_LABELS = { 1080: 'Full HD', 1440: '2K', 2160: 'Ultra HD' };
-  const STAGE_LABELS = {
-    extract: { title: 'در حال استخراج فریم‌ها…', sub: 'آماده‌سازی فریم‌ها برای بازسازی با هوش مصنوعی' },
-    ai: { title: 'در حال بازسازی فریم‌ها با هوش مصنوعی…', sub: 'Real-ESRGAN در حال بازسازی جزئیات است' },
-    encode: { title: 'در حال پردازش و ارتقای ویدیو…', sub: 'اعمال فیلترها و کدگذاری با کیفیت بالا (H.264)' },
-    encodeAi: { title: 'در حال کدگذاری نهایی…', sub: 'ترکیب فریم‌های ارتقایافته با صدای اصلی' },
-  };
-
-  // تشخیص رندر نرم‌افزاری (بدون GPU واقعی) — برای پیشنهاد پروفایل کم‌مصرف
   const SOFTWARE_GPU_MARKERS = ['llvmpipe', 'softpipe', 'swiftshader', 'lavapipe'];
-  const AI_SOFTWARE_GPU_SUGGESTION = 'پردازش هوش مصنوعی روی CPU (بدون GPU Vulkan) انجام شد. برای کاهش فشار به سیستم، پروفایل «کم‌مصرف» یا «خیلی کم» را در گزینهٔ «مصرف منابع» انتخاب کنید.';
+  const ENCODER_LABELS = {
+    h264_nvenc: 'NVENC',
+    h264_qsv: 'QSV',
+    h264_amf: 'AMF',
+    h264_vaapi: 'VAAPI',
+    libx264: 'x264',
+    nvenc: 'NVENC',
+    qsv: 'QSV',
+    amf: 'AMF',
+    vaapi: 'VAAPI',
+  };
 
   const $ = (id) => document.getElementById(id);
 
   const el = {
     appVersion: $('appVersion'),
+    langGroup: $('langGroup'),
     footerPlatform: $('footerPlatform'),
     dropCard: $('dropCard'),
     dropEmpty: $('dropEmpty'),
@@ -36,12 +39,27 @@
     fileName: $('fileName'),
     fileChips: $('fileChips'),
     targetNote: $('targetNote'),
+    trimBar: $('trimBar'),
+    trimStart: $('trimStart'),
+    trimEnd: $('trimEnd'),
+    trimResetBtn: $('trimResetBtn'),
+    trimStatus: $('trimStatus'),
     pickBtn: $('pickBtn'),
     changeBtn: $('changeBtn'),
+    addQueueBtn: $('addQueueBtn'),
+    queuePanel: $('queuePanel'),
+    queueCountBadge: $('queueCountBadge'),
+    queueClearBtn: $('queueClearBtn'),
+    queueList: $('queueList'),
     compareBtn: $('compareBtn'),
     resGroup: $('resGroup'),
     qualityGroup: $('qualityGroup'),
     modeGroup: $('modeGroup'),
+    hwGpuPill: $('hwGpuPill'),
+    hwGpuText: $('hwGpuText'),
+    hwEncodeWrap: $('hwEncodeWrap'),
+    hwEncodeToggle: $('hwEncodeToggle'),
+    hwEncodeText: $('hwEncodeText'),
     aiOptions: $('aiOptions'),
     aiResourceGroup: $('aiResourceGroup'),
     aiHint: $('aiHint'),
@@ -54,6 +72,7 @@
     summaryTitle: $('summaryTitle'),
     summarySub: $('summarySub'),
     startBtn: $('startBtn'),
+    startBtnText: $('startBtnText'),
     stageLabel: $('stageLabel'),
     stageSub: $('stageSub'),
     percentLabel: $('percentLabel'),
@@ -61,6 +80,7 @@
     progressFill: $('progressFill'),
     busyStats: $('busyStats'),
     cancelBtn: $('cancelBtn'),
+    doneTitle: $('doneTitle'),
     doneName: $('doneName'),
     resultChips: $('resultChips'),
     playBtn: $('playBtn'),
@@ -80,9 +100,21 @@
   };
 
   const state = {
-    settings: { targetHeight: 1080, mode: 'fast', aiResource: 'auto', quality: 'balanced' },
-    appInfo: { version: '1.0.0', hasTools: true, aiAvailable: true },
+    settings: {
+      targetHeight: 1080,
+      mode: 'fast',
+      aiResource: 'auto',
+      quality: 'balanced',
+      language: 'fa',
+      hwEncode: true,
+    },
+    appInfo: { version: '1.1.0', hasTools: true, aiAvailable: true },
+    hardware: null,
     info: null,
+    trim: { startText: '', endText: '', startSec: null, endSec: null, valid: true },
+    queue: [], // Array of { path, info, status: 'queued'|'running'|'done'|'error'|'cancelled', result, error }
+    queueRunning: false,
+    queueIndex: -1,
     status: 'idle', // idle | busy | done | error
     progress: null,
     result: null,
@@ -95,11 +127,17 @@
   };
 
   /* ------------------------------------------------------------------ */
-  /* ابزارهای قالب‌بندی                                                  */
+  /* Formatting helpers                                                 */
   /* ------------------------------------------------------------------ */
 
-  function faNum(value) {
-    return String(value).replace(/\d/g, (d) => FA_DIGITS[Number(d)]);
+  function qualityLabel(q) {
+    if (q === 'max') return t('qualityMax');
+    if (q === 'fast') return t('qualityFast');
+    return t('qualityBalanced');
+  }
+
+  function modeLabel(m) {
+    return m === 'ai' ? t('modeAiTitle') : t('modeFastTitle');
   }
 
   function escapeHtml(s) {
@@ -110,36 +148,43 @@
     const total = Math.max(0, Math.round(Number(sec) || 0));
     const m = Math.floor(total / 60);
     const s = total % 60;
-    return `${faNum(m)}:${faNum(String(s).padStart(2, '0'))}`;
+    return `${fmtNum(m)}:${fmtNum(String(s).padStart(2, '0'))}`;
+  }
+
+  function clockAscii(sec) {
+    const total = Math.max(0, Math.round(Number(sec) || 0));
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
   }
 
   function formatDurationText(sec) {
     const s = Math.max(0, Number(sec) || 0);
-    if (s < 60) return `${faNum(Math.max(1, Math.round(s)))} ثانیه`;
+    if (s < 60) return `${fmtNum(Math.max(1, Math.round(s)))} ${t('unitSec')}`;
     const m = Math.floor(s / 60);
     const r = Math.round(s % 60);
-    return r ? `${faNum(m)} دقیقه و ${faNum(r)} ثانیه` : `${faNum(m)} دقیقه`;
+    return r ? t('unitMinSec', fmtNum(m), fmtNum(r)) : `${fmtNum(m)} ${t('unitMin')}`;
   }
 
   function formatBytes(bytes) {
     const b = Number(bytes) || 0;
-    if (b >= 1024 * 1024 * 1024) return `${faNum((b / (1024 * 1024 * 1024)).toFixed(2))} گیگابایت`;
-    if (b >= 1024 * 1024) return `${faNum((b / (1024 * 1024)).toFixed(1))} مگابایت`;
-    if (b >= 1024) return `${faNum(Math.round(b / 1024))} کیلوبایت`;
-    return `${faNum(b)} بایت`;
+    if (b >= 1024 * 1024 * 1024) return `${fmtNum((b / (1024 * 1024 * 1024)).toFixed(2))} ${t('unitGB')}`;
+    if (b >= 1024 * 1024) return `${fmtNum((b / (1024 * 1024)).toFixed(1))} ${t('unitMB')}`;
+    if (b >= 1024) return `${fmtNum(Math.round(b / 1024))} ${t('unitKB')}`;
+    return `${fmtNum(b)} ${t('unitB')}`;
   }
 
   function formatSpeed(speed) {
     if (!speed || !Number.isFinite(speed) || speed <= 0) return '';
-    return `×${faNum(speed >= 10 ? speed.toFixed(0) : speed.toFixed(1))}`;
+    return `×${fmtNum(speed >= 10 ? speed.toFixed(0) : speed.toFixed(1))}`;
   }
 
   function formatEta(seconds) {
     if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return '';
     const s = Math.max(0, seconds);
-    if (s < 1) return 'کمتر از ۱ ثانیه';
-    if (s < 60) return `${faNum(Math.ceil(s))} ثانیه`;
-    return `${faNum(Math.ceil(s / 60))} دقیقه`;
+    if (s < 1) return t('etaLessThanSec');
+    if (s < 60) return `${fmtNum(Math.ceil(s))} ${t('unitSec')}`;
+    return `${fmtNum(Math.ceil(s / 60))} ${t('unitMin')}`;
   }
 
   function baseName(p) {
@@ -150,12 +195,33 @@
   function pickPreviewTime(durationSec) {
     const d = Number(durationSec) || 0;
     if (d <= 0) return 0;
-    const t = Math.min(Math.max(d * 0.25, 0.2), 30);
-    return Math.min(t, Math.max(0, d - 0.1));
+    const tSec = Math.min(Math.max(d * 0.25, 0.2), 30);
+    return Math.min(tSec, Math.max(0, d - 0.1));
+  }
+
+  /**
+   * Parses `ss`, `m:ss`, or `h:mm:ss` (supporting Persian/Arabic digits).
+   * Returns `null` when empty, or `NaN` when invalid.
+   */
+  function parseTimeInput(raw) {
+    const cleaned = String(raw || '')
+      .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+      .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+      .trim();
+    if (!cleaned) return null;
+    const parts = cleaned.split(':');
+    if (parts.length > 3) return Number.NaN;
+    let total = 0;
+    for (let i = 0; i < parts.length; i += 1) {
+      const n = Number(parts[i]);
+      if (!Number.isFinite(n) || n < 0) return Number.NaN;
+      total = total * 60 + n;
+    }
+    return total;
   }
 
   /* ------------------------------------------------------------------ */
-  /* محاسبه ابعاد خروجی (هم‌ارز filters.computeOutputSize در main)        */
+  /* Output dimensions (mirrors upscale-core::filters::compute_output_size) */
   /* ------------------------------------------------------------------ */
 
   function parseRatio(ratio) {
@@ -180,7 +246,6 @@
     const effH = h;
     const target = Number(targetHeight);
     if (!effW || !effH || !target) return null;
-    // «1080p» = ضلع کوتاه ۱۰۸۰ (برای ویدیوی عمودی: عرض ۱۰۸۰ و ارتفاع متناسب)
     if (effW < effH) {
       const outW = evenRound(target);
       return { width: outW, height: evenRound((outW * effH) / effW) };
@@ -190,7 +255,124 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* Toast و اعلان                                                       */
+  /* Language (FA / EN)                                                 */
+  /* ------------------------------------------------------------------ */
+
+  function applyLanguage() {
+    const lang = i18n.setLang(state.settings.language || 'fa');
+    document.querySelectorAll('[data-i18n]').forEach((node) => {
+      const key = node.dataset.i18n;
+      if (key) node.textContent = t(key);
+    });
+    document.querySelectorAll('[data-i18n-html]').forEach((node) => {
+      const key = node.dataset.i18nHtml;
+      if (key) node.innerHTML = t(key);
+    });
+    document.querySelectorAll('[data-step]').forEach((node) => {
+      node.textContent = fmtNum(node.dataset.step);
+    });
+    if (el.langGroup) {
+      el.langGroup.querySelectorAll('.lang-btn').forEach((b) => {
+        const active = b.dataset.lang === lang;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-checked', active ? 'true' : 'false');
+      });
+    }
+    el.appVersion.textContent = fmtNum(state.appInfo.version || '1.1.0');
+    updateFooterPlatform();
+    renderHardwareBar();
+    updateResLabels();
+    renderFile();
+    renderQueue();
+    updateTrimUI();
+    updateSummary();
+    if (state.status === 'busy' && state.progress) {
+      setProgressUI(state.progress);
+    }
+  }
+
+  function updateFooterPlatform() {
+    if (!el.footerPlatform) return;
+    const map = {
+      win32: t('footerWin'),
+      darwin: t('footerMac'),
+      linux: t('footerLinux'),
+    };
+    el.footerPlatform.textContent = map[state.appInfo.platform] || t('footerDesktop');
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Hardware capability bar                                            */
+  /* ------------------------------------------------------------------ */
+
+  function renderHardwareBar() {
+    if (!el.hwGpuPill || !el.hwGpuText) return;
+    const hw = state.hardware;
+    el.hwGpuPill.classList.remove('ready', 'soft');
+    if (!hw) {
+      el.hwGpuText.textContent = t('hwDetecting');
+    } else if (hw.hasHardwareGpu && hw.primaryGpu) {
+      el.hwGpuPill.classList.add('ready');
+      el.hwGpuText.textContent = t('hwGpuReady', hw.primaryGpu);
+      el.hwGpuPill.title = hw.primaryGpu;
+    } else if (hw.isSoftwareGpu && hw.primaryGpu) {
+      el.hwGpuPill.classList.add('soft');
+      el.hwGpuText.textContent = t('hwGpuSoftware', hw.primaryGpu);
+      el.hwGpuPill.title = hw.primaryGpu;
+    } else {
+      el.hwGpuText.textContent = t('hwGpuNone');
+    }
+
+    if (el.hwEncodeWrap && el.hwEncodeToggle && el.hwEncodeText) {
+      const pref = hw && hw.preferredEncoder;
+      if (pref) {
+        const label = ENCODER_LABELS[pref] || String(pref).toUpperCase();
+        el.hwEncodeWrap.classList.add('available');
+        el.hwEncodeWrap.classList.remove('disabled');
+        el.hwEncodeToggle.disabled = false;
+        el.hwEncodeToggle.checked = state.settings.hwEncode !== false;
+        el.hwEncodeText.textContent = t('hwEncodeAvailable', label);
+      } else {
+        el.hwEncodeWrap.classList.remove('available');
+        el.hwEncodeWrap.classList.add('disabled');
+        el.hwEncodeToggle.disabled = true;
+        el.hwEncodeToggle.checked = false;
+        el.hwEncodeText.textContent = t('hwEncodeCpuOnly');
+      }
+    }
+  }
+
+  async function detectHardwareOnStartup() {
+    if (typeof window.ups.detectHardware !== 'function') {
+      state.hardware = {
+        gpuDevices: [],
+        primaryGpu: null,
+        isSoftwareGpu: false,
+        hasHardwareGpu: false,
+        hwEncoders: [],
+        preferredEncoder: null,
+      };
+      renderHardwareBar();
+      return;
+    }
+    try {
+      const caps = await window.ups.detectHardware();
+      state.hardware = caps || null;
+    } catch (_) {
+      state.hardware = {
+        gpuDevices: [],
+        primaryGpu: null,
+        isSoftwareGpu: false,
+        hasHardwareGpu: false,
+        hwEncoders: [],
+        preferredEncoder: null,
+      };
+    }
+    renderHardwareBar();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Toast & notice                                                     */
   /* ------------------------------------------------------------------ */
 
   const TOAST_ICONS = {
@@ -223,7 +405,121 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* رندر وضعیت                                                          */
+  /* Trim controls                                                      */
+  /* ------------------------------------------------------------------ */
+
+  function resetTrim() {
+    state.trim = { startText: '', endText: '', startSec: null, endSec: null, valid: true };
+    if (el.trimStart) el.trimStart.value = '';
+    if (el.trimEnd) {
+      el.trimEnd.value = '';
+      el.trimEnd.placeholder = state.info ? clockAscii(state.info.durationSec) : '0:00';
+    }
+    updateTrimUI();
+  }
+
+  function updateTrimFromInputs() {
+    if (!el.trimStart || !el.trimEnd) return;
+    state.trim.startText = el.trimStart.value;
+    state.trim.endText = el.trimEnd.value;
+    const total = Number(state.info && state.info.durationSec) || 0;
+    const s = parseTimeInput(state.trim.startText);
+    const e = parseTimeInput(state.trim.endText);
+    if (Number.isNaN(s) || Number.isNaN(e)) {
+      state.trim.startSec = null;
+      state.trim.endSec = null;
+      state.trim.valid = false;
+    } else if (s === null && e === null) {
+      state.trim.startSec = null;
+      state.trim.endSec = null;
+      state.trim.valid = true;
+    } else {
+      const start = Math.max(0, s || 0);
+      const end = e === null ? total : Math.min(total || e, e);
+      if (total > 0 && (start >= total || end - start < 0.1)) {
+        state.trim.startSec = null;
+        state.trim.endSec = null;
+        state.trim.valid = false;
+      } else {
+        state.trim.startSec = start;
+        state.trim.endSec = end;
+        state.trim.valid = true;
+      }
+    }
+    updateTrimUI();
+    updateSummary();
+  }
+
+  function updateTrimUI() {
+    if (!el.trimStatus || !el.trimBar) return;
+    // Trim applies to single-file mode; hide when running a multi-file batch queue
+    el.trimBar.classList.toggle('hidden', state.queue.length > 1);
+    el.trimStatus.classList.remove('error');
+    if (!state.trim.valid) {
+      el.trimStatus.classList.add('error');
+      el.trimStatus.textContent = t('trimInvalid');
+      return;
+    }
+    if (state.trim.startSec !== null && state.trim.endSec !== null) {
+      const dur = Math.max(0, state.trim.endSec - state.trim.startSec);
+      el.trimStatus.textContent = t('trimActive', formatDurationText(dur));
+    } else {
+      el.trimStatus.textContent = '';
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Batch queue rendering                                              */
+  /* ------------------------------------------------------------------ */
+
+  function queueStatusLabel(status) {
+    if (status === 'running') return t('queueStatusRunning');
+    if (status === 'done') return t('queueStatusDone');
+    if (status === 'error') return t('queueStatusError');
+    if (status === 'cancelled') return t('queueStatusCancelled');
+    return t('queueStatusQueued');
+  }
+
+  function renderQueue() {
+    if (!el.queuePanel || !el.queueList) return;
+    const isBatch = state.queue.length > 1;
+    el.queuePanel.classList.toggle('hidden', !isBatch);
+    if (!isBatch) return;
+
+    if (el.queueCountBadge) {
+      el.queueCountBadge.textContent = fmtNum(state.queue.length);
+    }
+    el.queueList.innerHTML = state.queue
+      .map((item, idx) => {
+        const meta = item.info
+          ? `${fmtNum(item.info.displayWidth || item.info.width)}×${fmtNum(item.info.displayHeight || item.info.height)} · ${clock(item.info.durationSec)}`
+          : '';
+        const canRemove = state.status !== 'busy';
+        const actions =
+          item.status === 'done' && item.result && item.result.outputPath
+            ? `<button type="button" class="btn ghost xs" data-q-reveal="${idx}">${escapeHtml(t('folderBtn'))}</button>`
+            : '';
+        const removeBtn = canRemove
+          ? `<button type="button" class="queue-remove" data-q-remove="${idx}" aria-label="Remove">×</button>`
+          : '';
+        return `<li class="queue-item ${item.status}">
+          <div class="queue-item-main">
+            <span class="queue-item-name" title="${escapeHtml(item.path)}">${escapeHtml(baseName(item.path))}</span>
+            <span class="queue-item-meta"><bdi>${meta}</bdi></span>
+          </div>
+          <div class="queue-item-right">
+            ${actions}
+            <span class="queue-badge ${item.status}">${escapeHtml(queueStatusLabel(item.status))}</span>
+            ${removeBtn}
+          </div>
+        </li>`;
+      })
+      .join('');
+    updateTrimUI();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* State rendering                                                    */
   /* ------------------------------------------------------------------ */
 
   function showPanel(name) {
@@ -256,6 +552,7 @@
       b.setAttribute('aria-checked', active ? 'true' : 'false');
     });
     el.aiOptions.classList.toggle('hidden', s.mode !== 'ai');
+    renderHardwareBar();
     updateSummary();
   }
 
@@ -272,7 +569,7 @@
       const targetH = Number(sub.dataset.sub);
       const dims = computeOutDims(state.info, targetH);
       if (dims) {
-        sub.innerHTML = `<bdi>${faNum(dims.width)}×${faNum(dims.height)}</bdi>`;
+        sub.innerHTML = `<bdi>${fmtNum(dims.width)}×${fmtNum(dims.height)}</bdi>`;
       } else {
         sub.textContent = RES_LABELS[targetH] || '';
       }
@@ -283,22 +580,32 @@
     const s = state.settings;
     const info = state.info;
     if (!info) {
-      el.summaryTitle.textContent = 'آماده برای شروع';
-      el.summarySub.textContent = 'یک ویدیو انتخاب کنید تا ارتقای کیفیت آغاز شود.';
+      el.summaryTitle.textContent = t('summaryIdleTitle');
+      el.summarySub.textContent = t('summaryIdleSub');
+      if (el.startBtnText) el.startBtnText.textContent = t('startBtn');
       el.startBtn.disabled = true;
       return;
     }
     const dims = computeOutDims(info, s.targetHeight);
-    const dimsHtml = dims ? `<bdi>${faNum(dims.width)}×${faNum(dims.height)}</bdi>` : '';
-    const modeLabel = s.mode === 'ai' ? MODE_LABELS.ai : MODE_LABELS.fast;
+    const dimsHtml = dims ? `<bdi>${fmtNum(dims.width)}×${fmtNum(dims.height)}</bdi>` : '';
+    const mLabel = modeLabel(s.mode);
+    const qLabel = qualityLabel(s.quality);
     const srcPixels = (Number(info.displayWidth) || Number(info.width) || 0) * (Number(info.displayHeight) || Number(info.height) || 0);
     const downscale = dims && srcPixels > 0 && dims.width * dims.height < srcPixels;
-    const warnHtml = downscale ? ' · <span class="target-warn">کوچک‌تر از ویدیوی اصلی</span>' : '';
-    const targetLine = `خروجی: ${dimsHtml} · ${escapeHtml(modeLabel)} · کیفیت ${faNum(QUALITY_LABELS[s.quality] || '')}${warnHtml}`;
+    const warnHtml = downscale ? ` · <span class="target-warn">${escapeHtml(t('targetWarnDownscale'))}</span>` : '';
+    const targetLine = `${escapeHtml(t('targetOutputPrefix'))} ${dimsHtml} · ${escapeHtml(mLabel)} · ${escapeHtml(t('targetQualityPrefix'))} ${escapeHtml(qLabel)}${warnHtml}`;
     el.targetNote.innerHTML = targetLine;
-    el.summaryTitle.textContent = 'آماده برای ارتقا';
-    el.summarySub.innerHTML = `از <bdi>${faNum(info.displayWidth || info.width)}×${faNum(info.displayHeight || info.height)}</bdi> به ${dimsHtml} · ${escapeHtml(modeLabel)} · کیفیت ${escapeHtml(QUALITY_LABELS[s.quality] || '')}`;
-    el.startBtn.disabled = state.status === 'busy';
+
+    const isBatch = state.queue.length > 1;
+    el.summaryTitle.textContent = isBatch
+      ? t('summaryReadyQueueTitle', fmtNum(state.queue.length))
+      : t('summaryReadyTitle');
+    const srcHtml = `<bdi>${fmtNum(info.displayWidth || info.width)}×${fmtNum(info.displayHeight || info.height)}</bdi>`;
+    el.summarySub.innerHTML = t('summaryFromTo', srcHtml, dimsHtml, escapeHtml(mLabel), escapeHtml(qLabel));
+    if (el.startBtnText) {
+      el.startBtnText.textContent = isBatch ? t('startQueueBtn', fmtNum(state.queue.length)) : t('startBtn');
+    }
+    el.startBtn.disabled = state.status === 'busy' || (!isBatch && !state.trim.valid);
   }
 
   function renderFile() {
@@ -313,18 +620,22 @@
     el.fileName.textContent = info.name || '';
     el.fileName.title = info.path || '';
     el.thumbRes.textContent = `${info.displayWidth || info.width}×${info.displayHeight || info.height}`;
+    if (el.trimEnd && !el.trimEnd.value) {
+      el.trimEnd.placeholder = clockAscii(info.durationSec);
+    }
 
     const chips = [];
-    chips.push(`<span class="chip"><bdi>${faNum(info.displayWidth || info.width)}×${faNum(info.displayHeight || info.height)}</bdi></span>`);
-    chips.push(`<span class="chip">مدت <b>${faNum(clock(info.durationSec))}</b></span>`);
-    if (info.fpsText) chips.push(`<span class="chip"><bdi>${faNum(info.fpsText)}</bdi> فریم/ثانیه</span>`);
+    chips.push(`<span class="chip"><bdi>${fmtNum(info.displayWidth || info.width)}×${fmtNum(info.displayHeight || info.height)}</bdi></span>`);
+    chips.push(`<span class="chip">${t('chipDuration', clock(info.durationSec))}</span>`);
+    if (info.fpsText) chips.push(`<span class="chip">${t('chipFps', fmtNum(info.fpsText))}</span>`);
     chips.push(`<span class="chip">${escapeHtml(formatBytes(info.sizeBytes))}</span>`);
     if (info.hasAudio) {
-      chips.push(`<span class="chip">صدا <bdi>${escapeHtml(String(info.audioCodec || 'دارد').toUpperCase())}</bdi></span>`);
+      chips.push(`<span class="chip">${t('chipAudio', escapeHtml(String(info.audioCodec || 'AAC').toUpperCase()))}</span>`);
     } else {
-      chips.push('<span class="chip">بدون صدا</span>');
+      chips.push(`<span class="chip">${escapeHtml(t('chipNoAudio'))}</span>`);
     }
     el.fileChips.innerHTML = chips.join('');
+    updateTrimUI();
   }
 
   async function loadThumbnail(info) {
@@ -344,7 +655,7 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* انتخاب فایل                                                          */
+  /* File & batch queue selection                                       */
   /* ------------------------------------------------------------------ */
 
   let selectSeq = 0;
@@ -352,7 +663,7 @@
   async function selectPath(filePath) {
     if (!filePath) return;
     if (state.status === 'busy') {
-      toast('تا پایان پردازش فعلی صبر کنید.', 'info');
+      toast(t('toastWaitBusy'), 'info');
       return;
     }
     const seq = ++selectSeq;
@@ -364,14 +675,18 @@
     if (seq !== selectSeq) return;
     if (!res || !res.ok) {
       resetFileLoading();
-      toast((res && res.error) || 'خواندن اطلاعات ویدیو ممکن نشد.', 'error', 5000);
+      toast((res && res.error) || t('toastProbeFailed'), 'error', 5000);
       return;
     }
     state.info = res.info;
+    state.queue = [{ path: res.info.path, info: res.info, status: 'queued', result: null, error: null }];
+    state.queueRunning = false;
+    state.queueIndex = -1;
     state.result = null;
     state.error = null;
     state.status = 'idle';
     state.cancelRequested = false;
+    resetTrim();
     hideNotice();
     if (!state.appInfo.aiAvailable && state.settings.mode === 'ai') {
       state.settings.mode = 'fast';
@@ -379,17 +694,76 @@
     }
     showPanel('idle');
     renderFile();
+    renderQueue();
     loadThumbnail(res.info);
   }
 
-  async function pickFile() {
+  async function addPathsToQueue(paths, replace) {
+    const clean = (Array.isArray(paths) ? paths : []).filter(Boolean);
+    if (!clean.length) return;
+    if (state.status === 'busy') {
+      toast(t('toastWaitBusy'), 'info');
+      return;
+    }
+    if (replace && clean.length === 1) {
+      await selectPath(clean[0]);
+      return;
+    }
+    if (replace) {
+      state.queue = [];
+      state.info = null;
+    }
+    let added = 0;
+    for (const p of clean) {
+      if (state.queue.some((item) => item.path === p)) continue;
+      const res = await window.ups.probe(p);
+      if (res && res.ok && res.info) {
+        state.queue.push({ path: res.info.path, info: res.info, status: 'queued', result: null, error: null });
+        added += 1;
+      }
+    }
+    if (!state.queue.length) {
+      toast(t('toastProbeFailed'), 'error', 5000);
+      return;
+    }
+    state.info = state.queue[0].info;
+    state.result = null;
+    state.error = null;
+    state.status = 'idle';
+    state.queueRunning = false;
+    state.queueIndex = -1;
+    resetTrim();
+    hideNotice();
+    showPanel('idle');
+    renderFile();
+    renderQueue();
+    loadThumbnail(state.info);
+    if (added > 0 && state.queue.length > 1) {
+      toast(t('toastAddedQueue', fmtNum(added)), 'info');
+    }
+  }
+
+  async function pickFile(appendToQueue = false) {
     if (state.status === 'busy') return;
+    if (typeof window.ups.pickFiles === 'function') {
+      const res = await window.ups.pickFiles();
+      if (res && !res.canceled && Array.isArray(res.paths) && res.paths.length) {
+        await addPathsToQueue(res.paths, !appendToQueue);
+      }
+      return;
+    }
     const res = await window.ups.pickFile();
-    if (res && !res.canceled && res.path) await selectPath(res.path);
+    if (res && !res.canceled && res.path) {
+      if (appendToQueue) {
+        await addPathsToQueue([res.path], false);
+      } else {
+        await selectPath(res.path);
+      }
+    }
   }
 
   /* ------------------------------------------------------------------ */
-  /* تنظیمات                                                             */
+  /* Settings                                                           */
   /* ------------------------------------------------------------------ */
 
   let saveTimer = null;
@@ -403,69 +777,70 @@
   function updateSetting(patch) {
     if (state.status === 'busy') return;
     state.settings = { ...state.settings, ...patch };
+    if (patch.language !== undefined) {
+      applyLanguage();
+    }
     applySettingsToUI();
     persistSettings();
   }
 
   /* ------------------------------------------------------------------ */
-  /* شروع / لغو / پایان کار                                              */
+  /* Start / Cancel / Done (single & batch queue)                       */
   /* ------------------------------------------------------------------ */
 
-  function aiStageText(p) {
-    const active = Number(p.activeFramePercent) || 0;
-    if (active > 0) {
-      return {
-        title: 'در حال بازسازی فریم‌ها با هوش مصنوعی…',
-        sub: 'Real-ESRGAN در حال پردازش فریم جاری…',
-      };
+  function stageLabelsFor(p) {
+    const stage = p.stage || 'encode';
+    if (stage === 'ai') {
+      const active = Number(p.activeFramePercent) || 0;
+      return active > 0
+        ? { title: t('stageAiActiveTitle'), sub: t('stageAiActiveSub') }
+        : { title: t('stageAiStartTitle'), sub: t('stageAiStartSub') };
     }
-    return {
-      title: 'استخراج اولیه تمام شد؛ پردازش هوش مصنوعی در حال شروع است…',
-      sub: 'Real-ESRGAN در حال آماده‌سازی مدل روی GPU است',
-    };
+    if (stage === 'extract') {
+      return { title: t('stageExtractTitle'), sub: t('stageExtractSub') };
+    }
+    if (stage === 'encode' && p.mode === 'ai') {
+      return { title: t('stageEncodeAiTitle'), sub: t('stageEncodeAiSub') };
+    }
+    return { title: t('stageEncodeTitle'), sub: t('stageEncodeSub') };
   }
 
   function renderBusyStats() {
     const p = state.progress || {};
     const stage = p.stage || 'encode';
     const parts = [];
+    if (state.queueRunning && state.queue.length > 1) {
+      parts.push(`<b>${escapeHtml(t('queueProgress', fmtNum(state.queueIndex + 1), fmtNum(state.queue.length)))}</b>`);
+    }
     if (stage === 'ai') {
       if (p.framesTotal) {
-        parts.push(`فریم <b>${faNum(p.framesDone || 0)}</b> از <b>${faNum(p.framesTotal)}</b>`);
+        parts.push(t('statFrame', fmtNum(p.framesDone || 0), fmtNum(p.framesTotal)));
       }
       const active = Number(p.activeFramePercent) || 0;
       if (active > 0) {
-        parts.push(`فریم جاری <b>${faNum(Math.round(active))}٪</b>`);
+        parts.push(t('statActiveFrame', fmtNum(Math.round(active))));
       }
     } else {
       const sp = formatSpeed(p.speed);
-      if (sp) parts.push(`سرعت <b>${sp}</b>`);
+      if (sp) parts.push(t('statSpeed', sp));
     }
     if (state.startedAt) {
       const elapsed = Math.max(0, (Date.now() - state.startedAt) / 1000);
-      parts.push(`زمان سپری‌شده <b>${clock(elapsed)}</b>`);
+      parts.push(t('statElapsed', clock(elapsed)));
     }
     const eta = formatEta(p.etaSeconds);
-    if (eta) parts.push(`باقی‌مانده <b>${eta}</b>`);
+    if (eta) parts.push(t('statEta', eta));
     el.busyStats.innerHTML = parts.join('<span class="sep">•</span>');
   }
 
   function setProgressUI(p) {
     const percent = Math.max(0, Math.min(100, Number(p.percent) || 0));
     const rounded = Math.round(percent);
-    el.percentLabel.textContent = `${faNum(rounded)}٪`;
+    el.percentLabel.textContent = `${fmtNum(rounded)}${t('percentSuffix')}`;
     el.progressFill.style.width = `${percent}%`;
     el.progressBar.setAttribute('aria-valuenow', String(rounded));
 
-    const stage = p.stage || 'encode';
-    let labels;
-    if (stage === 'ai') {
-      labels = aiStageText(p);
-    } else if (stage === 'encode' && p.mode === 'ai') {
-      labels = STAGE_LABELS.encodeAi;
-    } else {
-      labels = STAGE_LABELS[stage] || STAGE_LABELS.encode;
-    }
+    const labels = stageLabelsFor(p);
     el.stageLabel.textContent = labels.title;
     el.stageSub.textContent = labels.sub;
     renderBusyStats();
@@ -475,13 +850,19 @@
     resetCompare();
     state.status = 'busy';
     state.startedAt = Date.now();
-    state.progress = { percent: 0, stage: state.settings.mode === 'ai' ? 'extract' : 'encode', mode: state.settings.mode, speed: null, etaSeconds: null };
+    state.progress = {
+      percent: 0,
+      stage: state.settings.mode === 'ai' ? 'extract' : 'encode',
+      mode: state.settings.mode,
+      speed: null,
+      etaSeconds: null,
+    };
     state.result = null;
     state.error = null;
     state.cancelRequested = false;
     document.body.classList.add('is-busy');
     el.cancelBtn.disabled = false;
-    el.cancelBtn.textContent = 'لغو پردازش';
+    el.cancelBtn.textContent = t('cancelBtn');
     el.startBtn.disabled = true;
     hideNotice();
     showPanel('busy');
@@ -500,29 +881,38 @@
     }
     state.startedAt = 0;
     el.cancelBtn.disabled = false;
-    el.cancelBtn.textContent = 'لغو پردازش';
+    el.cancelBtn.textContent = t('cancelBtn');
     updateSummary();
   }
 
-  async function startJob() {
-    if (!state.info || state.status === 'busy') return;
-    enterBusy();
+  function buildStartPayload(inputPath, allowTrim) {
+    const payload = {
+      inputPath,
+      targetHeight: state.settings.targetHeight,
+      mode: state.settings.mode,
+      aiResource: state.settings.aiResource,
+      quality: state.settings.quality,
+      hwEncode: state.settings.hwEncode !== false,
+    };
+    if (allowTrim && state.trim.valid && state.trim.startSec !== null && state.trim.endSec !== null) {
+      payload.trimStartSec = state.trim.startSec;
+      payload.trimEndSec = state.trim.endSec;
+    }
+    return payload;
+  }
+
+  async function dispatchCurrentItem(inputPath, allowTrim) {
     let res;
     try {
-      res = await window.ups.start({
-        inputPath: state.info.path,
-        targetHeight: state.settings.targetHeight,
-        mode: state.settings.mode,
-        aiResource: state.settings.aiResource,
-        quality: state.settings.quality,
-      });
-    } catch (err) {
-      res = { ok: false, error: 'شروع پردازش ممکن نشد.' };
+      res = await window.ups.start(buildStartPayload(inputPath, allowTrim));
+    } catch (_) {
+      res = { ok: false, error: t('errStartFailed') };
     }
     if (!res || !res.ok) {
+      state.queueRunning = false;
       leaveBusy();
       state.status = 'error';
-      state.error = { error: res && res.error === 'BUSY' ? 'یک پردازش دیگر در حال اجراست.' : (res && res.error) || 'شروع پردازش ممکن نشد.' };
+      state.error = { error: res && res.error === 'BUSY' ? t('errBusy') : (res && res.error) || t('errStartFailed') };
       el.errorText.textContent = state.error.error;
       showPanel('error');
       return;
@@ -530,11 +920,38 @@
     if (state.progress && res.jobId !== undefined) state.progress.jobId = res.jobId;
   }
 
+  async function startJob() {
+    if (!state.info || state.status === 'busy') return;
+    const isBatch = state.queue.length > 1;
+    if (!isBatch && !state.trim.valid) return;
+
+    if (isBatch) {
+      state.queue.forEach((item) => {
+        if (item.status !== 'done') item.status = 'queued';
+      });
+      const firstIdx = state.queue.findIndex((item) => item.status === 'queued');
+      if (firstIdx < 0) return;
+      state.queueRunning = true;
+      state.queueIndex = firstIdx;
+      state.queue[firstIdx].status = 'running';
+      state.info = state.queue[firstIdx].info;
+      renderFile();
+      renderQueue();
+      enterBusy();
+      await dispatchCurrentItem(state.queue[firstIdx].path, false);
+    } else {
+      state.queueRunning = false;
+      state.queueIndex = -1;
+      enterBusy();
+      await dispatchCurrentItem(state.info.path, true);
+    }
+  }
+
   async function cancelJob() {
     if (state.status !== 'busy' || state.cancelRequested) return;
     state.cancelRequested = true;
     el.cancelBtn.disabled = true;
-    el.cancelBtn.textContent = 'در حال لغو…';
+    el.cancelBtn.textContent = t('cancellingBtn');
     try {
       await window.ups.cancel();
     } catch (_) { /* ignore */ }
@@ -543,7 +960,6 @@
   function onProgress(p) {
     if (!p || state.status !== 'busy') return;
     if (p.jobId !== undefined && state.progress && state.progress.jobId !== undefined && p.jobId !== state.progress.jobId) return;
-    // دفاع لایهٔ UI: پس از شروع مرحلهٔ AI یا encode، رویداد قدیمی extract نباید برچسب را برگرداند
     if (p.stage === 'extract' && state.progress && (state.progress.stage === 'ai' || state.progress.stage === 'encode')) return;
     state.progress = { ...(state.progress || {}), ...p };
     state.lastProgressAt = Date.now();
@@ -553,40 +969,93 @@
   function onNotice(n) {
     if (!n) return;
     if (n.type === 'ai_fallback') {
-      showNotice(
-        'warn',
-        'پردازش هوش مصنوعی روی این سیستم ممکن نشد (GPU سازگار با Vulkan در دسترس نیست یا خطا داد)؛ به‌طور خودکار از حالت «بهبود سریع فیلتری (بدون هوش مصنوعی)» استفاده شد.'
-      );
+      showNotice('warn', t('noticeAiFallback'));
     }
   }
 
-  function onDone(result) {
+  async function onDone(result) {
     if (!result) return;
     state.lastProgressAt = Date.now();
+
+    // Handle multi-video batch queue progression
+    if (state.queueRunning && state.queue.length > 1 && state.queueIndex >= 0) {
+      const current = state.queue[state.queueIndex];
+      if (current) {
+        if (result.status === 'done') {
+          current.status = 'done';
+          current.result = result;
+        } else if (result.status === 'cancelled') {
+          current.status = 'cancelled';
+        } else {
+          current.status = 'error';
+          current.error = result.error || t('errUnexpected');
+        }
+      }
+      renderQueue();
+
+      if (result.status !== 'cancelled') {
+        const nextIdx = state.queue.findIndex((item, idx) => idx > state.queueIndex && item.status === 'queued');
+        if (nextIdx >= 0) {
+          state.queueIndex = nextIdx;
+          state.queue[nextIdx].status = 'running';
+          state.info = state.queue[nextIdx].info;
+          state.startedAt = Date.now();
+          state.progress = {
+            percent: 0,
+            stage: state.settings.mode === 'ai' ? 'extract' : 'encode',
+            mode: state.settings.mode,
+            speed: null,
+            etaSeconds: null,
+          };
+          renderFile();
+          renderQueue();
+          setProgressUI(state.progress);
+          await dispatchCurrentItem(state.queue[nextIdx].path, false);
+          return;
+        }
+      }
+
+      // Queue finished or cancelled
+      state.queueRunning = false;
+      leaveBusy();
+      if (result.status === 'cancelled') {
+        state.status = 'idle';
+        state.result = null;
+        showPanel('idle');
+        toast(t('toastCancelled'), 'info');
+        renderQueue();
+        updateSummary();
+        return;
+      }
+      const okItems = state.queue.filter((item) => item.status === 'done');
+      const lastOk = okItems[okItems.length - 1];
+      if (lastOk && lastOk.result) {
+        state.status = 'done';
+        state.result = lastOk.result;
+        if (el.doneTitle) el.doneTitle.textContent = t('doneQueueTitle', fmtNum(okItems.length), fmtNum(state.queue.length));
+        el.doneName.textContent = baseName(lastOk.result.outputPath);
+        el.doneName.title = lastOk.result.outputPath;
+        renderResultChips(lastOk.result);
+        showPanel('done');
+        renderQueue();
+        return;
+      }
+    }
+
     leaveBusy();
     if (result.status === 'done') {
       state.status = 'done';
       state.result = result;
       state.error = null;
+      if (el.doneTitle) el.doneTitle.textContent = t('doneTitle');
       el.doneName.textContent = baseName(result.outputPath);
       el.doneName.title = result.outputPath;
       const devices = result.aiStats && result.aiStats.gpuDevices;
       if (result.mode === 'ai' && state.settings.aiResource === 'auto' && isSoftwareGpuNames(devices)) {
-        toast(AI_SOFTWARE_GPU_SUGGESTION, 'info', 9000);
+        toast(t('toastSoftwareGpu'), 'info', 9000);
       }
-      const chips = [];
-      if (result.outWidth && result.outHeight) {
-        chips.push(`<span class="chip teal">رزولوشن <b><bdi>${faNum(result.outWidth)}×${faNum(result.outHeight)}</bdi></b></span>`);
-      }
-      chips.push(`<span class="chip">حجم <b>${escapeHtml(formatBytes(result.sizeBytes))}</b></span>`);
-      chips.push(`<span class="chip">زمان پردازش <b>${faNum(formatDurationText((result.elapsedMs || 0) / 1000))}</b></span>`);
-      chips.push(result.mode === 'ai'
-        ? `<span class="chip violet">${escapeHtml(MODE_LABELS.ai)}</span>`
-        : `<span class="chip">${escapeHtml(MODE_LABELS.fast)}</span>`);
-      if (result.fallback) chips.push('<span class="chip">جایگزین خودکار از حالت هوش مصنوعی</span>');
-      el.resultChips.innerHTML = chips.join('');
+      renderResultChips(result);
       showPanel('done');
-      // پنل نتیجه پایین‌تر از محدوده دید است؛ نرم اسکرول کن تا دکمه‌های عملیات دیده شوند
       requestAnimationFrame(() => {
         try { el.donePanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) { /* ignore */ }
       });
@@ -594,12 +1063,12 @@
       state.status = 'idle';
       state.result = null;
       showPanel('idle');
-      toast('پردازش لغو شد.', 'info');
+      toast(t('toastCancelled'), 'info');
       updateSummary();
     } else {
       state.status = 'error';
       state.error = result;
-      el.errorText.textContent = result.error || 'خطای غیرمنتظره‌ای رخ داد. دوباره تلاش کنید.';
+      el.errorText.textContent = result.error || t('errUnexpected');
       showPanel('error');
       requestAnimationFrame(() => {
         try { el.errorPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) { /* ignore */ }
@@ -607,23 +1076,48 @@
     }
   }
 
+  function renderResultChips(result) {
+    const chips = [];
+    if (result.outWidth && result.outHeight) {
+      chips.push(`<span class="chip teal">${t('chipRes', fmtNum(result.outWidth), fmtNum(result.outHeight))}</span>`);
+    }
+    chips.push(`<span class="chip">${t('chipSize', escapeHtml(formatBytes(result.sizeBytes)))}</span>`);
+    chips.push(`<span class="chip">${t('chipElapsed', escapeHtml(formatDurationText((result.elapsedMs || 0) / 1000)))}</span>`);
+    chips.push(
+      result.mode === 'ai'
+        ? `<span class="chip violet">${escapeHtml(modeLabel('ai'))}</span>`
+        : `<span class="chip">${escapeHtml(modeLabel('fast'))}</span>`
+    );
+    if (result.encoderUsed) {
+      const encLabel = ENCODER_LABELS[result.encoderUsed] || result.encoderUsed;
+      chips.push(`<span class="chip">${t('chipEncoder', escapeHtml(encLabel))}</span>`);
+    }
+    if (result.fallback) chips.push(`<span class="chip">${escapeHtml(t('chipFallback'))}</span>`);
+    el.resultChips.innerHTML = chips.join('');
+  }
+
   function resetToNew() {
     if (state.status === 'busy') return;
     resetCompare();
     state.info = null;
+    state.queue = [];
+    state.queueRunning = false;
+    state.queueIndex = -1;
     state.result = null;
     state.error = null;
     state.status = 'idle';
+    resetTrim();
     hideNotice();
     el.thumb.removeAttribute('src');
     renderFile();
+    renderQueue();
     showPanel('idle');
     updateResLabels();
     updateSummary();
   }
 
   /* ------------------------------------------------------------------ */
-  /* مودال مقایسه                                                        */
+  /* Before / After Compare Modal                                       */
   /* ------------------------------------------------------------------ */
 
   function setComparePosition(p) {
@@ -633,11 +1127,6 @@
     el.cmpDivider.setAttribute('aria-valuenow', String(Math.round(v)));
   }
 
-  /**
-   * مقایسه فقط پس از ساخت خروجی واقعی در دسترس است:
-   *  - «قبل»: فریم ویدیوی اصلی (مقیاس ساده Lanczos)
-   *  - «بعد»: فریم واقعی از state.result.outputPath
-   */
   async function openCompare() {
     if (state.status !== 'done' || !state.info || !state.result || !state.result.outputPath) return;
     if (state.compare.open) return;
@@ -653,7 +1142,7 @@
     el.compareStage.style.aspectRatio = '';
     state.compare.p = 50;
     setComparePosition(50);
-    el.compareSub.textContent = 'در حال ساخت مقایسه از خروجی نهایی…';
+    el.compareSub.textContent = t('compareLoading');
     let res;
     try {
       res = await window.ups.compare({
@@ -669,11 +1158,8 @@
     if (!res || !res.ok) {
       el.cmpLoading.classList.add('hidden');
       el.cmpError.classList.remove('hidden');
-      el.cmpError.textContent = res && res.error === 'OUTPUT_NOT_FOUND'
-        ? 'فایل خروجی پیدا نشد؛ ممکن است جابه‌جا یا حذف شده باشد.'
-        : 'ساخت مقایسه ممکن نشد. دوباره تلاش کنید.';
-      el.compareSub.textContent = 'مقایسه در دسترس نیست';
-      // خطای مقایسه نباید به‌عنوان «بارگذاری‌شده» ثبت شود (کشیدن اسلایدر غیرفعال می‌ماند)
+      el.cmpError.textContent = res && res.error === 'OUTPUT_NOT_FOUND' ? t('compareOutputMissing') : t('compareError');
+      el.compareSub.textContent = t('compareUnavailable');
       state.compare.loaded = false;
       return;
     }
@@ -686,9 +1172,9 @@
     el.cmpError.classList.add('hidden');
     state.compare.loaded = true;
     const outputLabel = result.mode === 'ai'
-      ? 'خروجی هوش مصنوعی'
-      : (result.fallback ? 'خروجی حالت سریع (جایگزین خودکار هوش مصنوعی)' : 'خروجی نهایی ارتقایافته');
-    el.compareSub.textContent = `فریم واقعی در ثانیه ${faNum(Math.round(res.timeSec || 0))} — چپ: ویدیوی اصلی (مقیاس ساده) · راست: ${outputLabel}`;
+      ? t('compareOutAi')
+      : (result.fallback ? t('compareOutFallback') : t('compareOutFast'));
+    el.compareSub.textContent = t('compareSubLine', fmtNum(Math.round(res.timeSec || 0)), outputLabel);
   }
 
   function resetCompare() {
@@ -700,7 +1186,7 @@
     el.cmpBefore.removeAttribute('src');
     el.cmpAfter.removeAttribute('src');
     el.cmpError.classList.add('hidden');
-    el.cmpError.textContent = 'ساخت مقایسه ممکن نشد.';
+    el.cmpError.textContent = t('compareError');
     el.compareStage.style.aspectRatio = '';
   }
 
@@ -748,16 +1234,76 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* رویدادها                                                            */
+  /* Event bindings                                                     */
   /* ------------------------------------------------------------------ */
 
   function bindEvents() {
-    el.dropEmpty.addEventListener('click', pickFile);
+    if (el.langGroup) {
+      el.langGroup.addEventListener('click', (e) => {
+        const btn = e.target.closest('.lang-btn');
+        if (btn && btn.dataset.lang) {
+          updateSetting({ language: btn.dataset.lang });
+        }
+      });
+    }
+
+    el.dropEmpty.addEventListener('click', () => pickFile(false));
     el.pickBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      pickFile();
+      pickFile(false);
     });
-    el.changeBtn.addEventListener('click', pickFile);
+    el.changeBtn.addEventListener('click', () => pickFile(false));
+    if (el.addQueueBtn) {
+      el.addQueueBtn.addEventListener('click', () => pickFile(true));
+    }
+    if (el.queueClearBtn) {
+      el.queueClearBtn.addEventListener('click', () => {
+        if (state.status === 'busy') return;
+        resetToNew();
+      });
+    }
+    if (el.queueList) {
+      el.queueList.addEventListener('click', (e) => {
+        const rm = e.target.closest('[data-q-remove]');
+        if (rm && state.status !== 'busy') {
+          const idx = Number(rm.dataset.qRemove);
+          if (idx >= 0 && idx < state.queue.length) {
+            state.queue.splice(idx, 1);
+            if (!state.queue.length) {
+              resetToNew();
+            } else {
+              state.info = state.queue[0].info;
+              renderFile();
+              renderQueue();
+              updateSummary();
+            }
+          }
+          return;
+        }
+        const rev = e.target.closest('[data-q-reveal]');
+        if (rev) {
+          const idx = Number(rev.dataset.qReveal);
+          const item = state.queue[idx];
+          if (item && item.result && item.result.outputPath) {
+            window.ups.reveal(item.result.outputPath);
+          }
+        }
+      });
+    }
+
+    if (el.trimStart) el.trimStart.addEventListener('input', updateTrimFromInputs);
+    if (el.trimEnd) el.trimEnd.addEventListener('input', updateTrimFromInputs);
+    if (el.trimResetBtn) el.trimResetBtn.addEventListener('click', () => {
+      resetTrim();
+      updateSummary();
+    });
+
+    if (el.hwEncodeToggle) {
+      el.hwEncodeToggle.addEventListener('change', () => {
+        updateSetting({ hwEncode: !!el.hwEncodeToggle.checked });
+      });
+    }
+
     el.compareBtn.addEventListener('click', openCompare);
     el.startBtn.addEventListener('click', startJob);
     el.cancelBtn.addEventListener('click', cancelJob);
@@ -772,7 +1318,7 @@
     });
     el.againBtn.addEventListener('click', resetToNew);
 
-    // تنظیمات
+    // Settings
     el.resGroup.addEventListener('click', (e) => {
       const btn = e.target.closest('.seg-btn');
       if (btn) updateSetting({ targetHeight: Number(btn.dataset.value) });
@@ -790,9 +1336,7 @@
       if (btn) updateSetting({ aiResource: btn.dataset.value });
     });
 
-    // Drag & Drop
-    // در Tauri کشیدن و رهاکردن به‌صورت بومی از طریق onFileDrop می‌آید؛
-    // مسیر HTML5 فقط برای سازگاری/تست بدون onFileDrop باقی می‌ماند.
+    // Native Tauri Drag & Drop (supports single & multi-file drops)
     if (typeof window.ups.onFileDrop === 'function') {
       window.ups.onFileDrop(async (ev) => {
         if (!ev || !ev.type) return;
@@ -807,63 +1351,32 @@
         if (ev.type === 'drop') {
           el.dropCard.classList.remove('dragover');
           if (state.status === 'busy') {
-            toast('تا پایان پردازش فعلی صبر کنید.', 'info');
+            toast(t('toastWaitBusy'), 'info');
             return;
           }
-          if (!ev.path) {
-            toast('امکان دسترسی به مسیر این فایل وجود ندارد.', 'error');
+          const paths = Array.isArray(ev.paths) && ev.paths.length
+            ? ev.paths
+            : (ev.path ? [ev.path] : []);
+          if (!paths.length) {
+            toast(t('toastNoPath'), 'error');
             return;
           }
-          await selectPath(ev.path);
+          if (paths.length === 1 && state.queue.length <= 1) {
+            await selectPath(paths[0]);
+          } else {
+            await addPathsToQueue(paths, state.queue.length === 0);
+          }
         }
       });
-      // جلوگیری از رفتار پیش‌فرض مرورگر هنگام کشیدن فایل روی پنجره
       window.addEventListener('dragover', (e) => {
         if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) e.preventDefault();
       });
       window.addEventListener('drop', (e) => {
         if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) e.preventDefault();
       });
-    } else {
-      let dragDepth = 0;
-      const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
-      window.addEventListener('dragenter', (e) => {
-        if (!hasFiles(e)) return;
-        e.preventDefault();
-        dragDepth++;
-        if (state.status !== 'busy') el.dropCard.classList.add('dragover');
-      });
-      window.addEventListener('dragover', (e) => {
-        if (!hasFiles(e)) return;
-        e.preventDefault();
-        e.dataTransfer.dropEffect = state.status === 'busy' ? 'none' : 'copy';
-      });
-      window.addEventListener('dragleave', (e) => {
-        if (!hasFiles(e)) return;
-        dragDepth = Math.max(0, dragDepth - 1);
-        if (dragDepth === 0) el.dropCard.classList.remove('dragover');
-      });
-      window.addEventListener('drop', async (e) => {
-        if (!hasFiles(e)) return;
-        e.preventDefault();
-        dragDepth = 0;
-        el.dropCard.classList.remove('dragover');
-        if (state.status === 'busy') {
-          toast('تا پایان پردازش فعلی صبر کنید.', 'info');
-          return;
-        }
-        const file = e.dataTransfer.files && e.dataTransfer.files[0];
-        if (!file) return;
-        const p = window.ups.getPathForFile(file);
-        if (!p) {
-          toast('امکان دسترسی به مسیر این فایل وجود ندارد.', 'error');
-          return;
-        }
-        await selectPath(p);
-      });
     }
 
-    // مودال
+    // Modal
     el.compareModal.addEventListener('click', (e) => {
       if (e.target.closest('[data-close]')) closeCompare();
     });
@@ -872,14 +1385,14 @@
     });
     bindCompareEvents();
 
-    // رویدادهای main
+    // Backend events
     window.ups.onProgress(onProgress);
     window.ups.onNotice(onNotice);
     window.ups.onDone(onDone);
   }
 
   /* ------------------------------------------------------------------ */
-  /* شروع                                                               */
+  /* Startup                                                            */
   /* ------------------------------------------------------------------ */
 
   async function init() {
@@ -889,29 +1402,32 @@
       if (settings) state.settings = { ...state.settings, ...settings };
       if (appInfo) state.appInfo = appInfo;
     } catch (_) { /* ignore */ }
-    el.appVersion.textContent = faNum(state.appInfo.version || '1.0.0');
-    // برچسب پلتفرم در فوتر — پیش‌فرض خنثی برای سازگاری با mockهای تست
-    const FOOTER_PLATFORM = { win32: 'مخصوص ویندوز', darwin: 'نسخهٔ مک', linux: 'نسخهٔ لینوکس' };
-    if (el.footerPlatform) {
-      el.footerPlatform.textContent = FOOTER_PLATFORM[state.appInfo.platform] || 'نسخهٔ دسکتاپ';
-    }
+    applyLanguage();
     applySettingsToUI();
     renderFile();
+    renderQueue();
     showPanel('idle');
     updateResLabels();
     updateSummary();
     if (state.appInfo && state.appInfo.e2e) exposeTestHooks();
     if (!state.appInfo.hasTools) {
-      showNotice('error', 'ابزارهای پردازش ویدیو پیدا نشدند؛ لطفاً برنامه را دوباره نصب کنید.');
+      showNotice('error', t('noToolsWarn'));
     }
+    detectHardwareOnStartup();
   }
 
-  // هوک‌های تست E2E — فقط وقتی appInfo.e2e درست باشد (UPS_E2E=1) expose می‌شوند
   function exposeTestHooks() {
     window.upsTest = { enabled: true };
     window.__upsSelectFile = selectPath;
+    window.__upsAddPaths = (paths, replace = false) => addPathsToQueue(paths, replace);
     window.__upsState = () => ({
       status: state.status,
+      language: state.settings.language,
+      hwEncode: state.settings.hwEncode,
+      hardware: state.hardware,
+      trim: { ...state.trim },
+      queueLength: state.queue.length,
+      queueStatuses: state.queue.map((q) => q.status),
       settings: { ...state.settings },
       info: state.info,
       result: state.result,

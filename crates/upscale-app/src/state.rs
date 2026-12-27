@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use upscale_core::jobs::JobManager;
-use upscale_core::Settings;
+use upscale_core::{HardwareCapabilities, Settings};
 
 /// Resolved filesystem locations and tool availability.
 #[derive(Debug, Clone)]
@@ -30,6 +30,8 @@ pub struct AppState {
     pub jobs: Arc<JobManager>,
     /// Last loaded/saved sanitized settings.
     pub settings: Mutex<Settings>,
+    /// Cached hardware capabilities (Vulkan GPU & verified HW encoders).
+    pub hardware: Mutex<Option<HardwareCapabilities>>,
     /// True when `UPS_E2E=1` (exposes renderer test hooks).
     pub e2e: bool,
     /// Set once a quit-while-busy cleanup has started.

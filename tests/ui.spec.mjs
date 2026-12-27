@@ -176,7 +176,15 @@ function mockInitScript(opts) {
     for (const k of Object.keys(cfg.files || {})) filesByPath[cfg.files[k].path] = cfg.files[k];
     const m = {
       e2e: cfg.e2e !== false,
-      settings: Object.assign({ targetHeight: 1080, mode: 'fast', aiResource: 'auto', quality: 'balanced' }, cfg.settings || {}),
+      settings: Object.assign({ targetHeight: 1080, mode: 'fast', aiResource: 'auto', quality: 'balanced', language: 'fa', hwEncode: true }, cfg.settings || {}),
+      hardware: cfg.hardware || {
+        gpuDevices: ['NVIDIA GeForce RTX 4060'],
+        primaryGpu: 'NVIDIA GeForce RTX 4060',
+        isSoftwareGpu: false,
+        hasHardwareGpu: true,
+        hwEncoders: ['nvenc'],
+        preferredEncoder: 'nvenc',
+      },
       savedSettings: null,
       invocations: [],
       startCalls: [],
@@ -216,7 +224,9 @@ function mockInitScript(opts) {
       m.invocations.push({ cmd, args: args || {} });
       switch (cmd) {
         case 'get_app_info':
-          return { version: '1.0.0', platform: 'linux', hasTools: true, aiAvailable: true, e2e: m.e2e };
+          return { version: '1.1.0', platform: 'linux', hasTools: true, aiAvailable: true, e2e: m.e2e };
+        case 'detect_hardware':
+          return Object.assign({}, m.hardware);
         case 'get_settings':
           return Object.assign({}, m.settings);
         case 'save_settings':
@@ -225,6 +235,10 @@ function mockInitScript(opts) {
           return Object.assign({}, m.savedSettings);
         case 'pick_file':
           return cfg.pickPath ? { canceled: false, path: cfg.pickPath } : { canceled: true };
+        case 'pick_files':
+          return cfg.pickPaths
+            ? { canceled: false, paths: cfg.pickPaths }
+            : (cfg.pickPath ? { canceled: false, paths: [cfg.pickPath] } : { canceled: true, paths: [] });
         case 'probe_video': {
           const info = filesByPath[args && args.filePath];
           if (!info) return { ok: false, error: 'فایل انتخاب‌شده پیدا نشد یا قابل دسترسی نیست.', code: 'NOT_FOUND' };
@@ -457,7 +471,14 @@ async function testMainFlow(browser, baseUrl) {
     await page.click('#qualityGroup .seg-btn[data-value="balanced"]');
     await page.waitForTimeout(400);
     const saved = await page.evaluate(() => window.__mock.savedSettings);
-    assert.deepStrictEqual(saved, { targetHeight: 1080, mode: 'ai', aiResource: 'auto', quality: 'balanced' });
+    assert.deepStrictEqual(saved, {
+      targetHeight: 1080,
+      mode: 'ai',
+      aiResource: 'auto',
+      quality: 'balanced',
+      language: 'fa',
+      hwEncode: true,
+    });
     record('ذخیرهٔ تنظیمات: save_settings با مقادیر 1080p / ai / auto / balanced فراخوانی شد', true, JSON.stringify(saved));
 
     // --- ۵. شبیه‌سازی پیشرفت AI و تایمر سپری‌شده ---
@@ -475,6 +496,7 @@ async function testMainFlow(browser, baseUrl) {
       mode: 'ai',
       aiResource: 'auto',
       quality: 'balanced',
+      hwEncode: true,
     });
     assert.strictEqual(s.startDisabled, true);
     assert.ok(await page.evaluate(() => document.body.classList.contains('is-busy')));
@@ -771,7 +793,7 @@ async function testMainFlow(browser, baseUrl) {
 }
 
 async function testSettingsPersistence(browser, baseUrl) {
-  const saved = { targetHeight: 1440, mode: 'ai', aiResource: 'light', quality: 'max' };
+  const saved = { targetHeight: 1440, mode: 'ai', aiResource: 'light', quality: 'max', language: 'fa', hwEncode: false };
   const { context, page, errors } = await openPage(browser, baseUrl, { settings: saved });
   try {
     const s = await waitState(page, (st) => st.status === 'idle', 5000, 'persist load');
@@ -791,6 +813,91 @@ async function testSettingsPersistence(browser, baseUrl) {
   }
 }
 
+async function testV11Features(browser, baseUrl) {
+  const { context, page, errors } = await openPage(browser, baseUrl, { files: FILES });
+  try {
+    await waitState(page, (st) => st.status === 'idle' && st.hardware !== null, 5000, 'v1.1 hardware');
+
+    // 1. Hardware detection badge & HW encode toggle
+    const hwText = await page.textContent('#hwGpuText');
+    assert.ok(hwText.includes('NVIDIA GeForce RTX 4060'), 'GPU name shown: ' + hwText);
+    const encText = await page.textContent('#hwEncodeText');
+    assert.ok(encText.includes('NVENC'), 'NVENC shown: ' + encText);
+    assert.strictEqual(await page.isChecked('#hwEncodeToggle'), true);
+    record('v1.1 تشخیص سخت‌افزار قبل از شروع: نمایش GPU و کدگذاری سخت‌افزاری NVENC', true, hwText);
+
+    // 2. Bilingual FA <-> EN switcher
+    await page.click('#langGroup .lang-btn[data-lang="en"]');
+    await page.waitForTimeout(200);
+    const enCheck = await page.evaluate(() => ({
+      lang: document.documentElement.lang,
+      dir: document.documentElement.dir,
+      startText: document.getElementById('startBtnText')?.textContent,
+    }));
+    assert.strictEqual(enCheck.lang, 'en');
+    assert.strictEqual(enCheck.dir, 'ltr');
+    assert.strictEqual(enCheck.startText, 'Start Upscaling');
+    await shot(page, '13-english-ltr.png');
+    await page.click('#langGroup .lang-btn[data-lang="fa"]');
+    await page.waitForTimeout(200);
+    assert.strictEqual(await page.evaluate(() => document.documentElement.dir), 'rtl');
+    record('v1.1 دوزبانه FA/EN: تغییر زبان به انگلیسی (LTR) و بازگشت به فارسی (RTL)', true);
+
+    // 3. Time Trim validation & payload
+    await selectFile(page, FILES.main);
+    await page.fill('#trimStart', '0:03');
+    await page.fill('#trimEnd', '0:01');
+    await page.waitForTimeout(100);
+    assert.strictEqual(await page.isDisabled('#startBtn'), true, 'invalid trim disables start');
+    await page.fill('#trimStart', '0:01');
+    await page.fill('#trimEnd', '0:03');
+    await page.waitForTimeout(100);
+    assert.strictEqual(await page.isDisabled('#startBtn'), false, 'valid trim enables start');
+    await page.evaluate(() => { window.__mock.startCalls = []; });
+    await page.click('#startBtn');
+    await waitState(page, (st) => st.status === 'busy', 5000, 'trim busy');
+    const trimCall = await page.evaluate(() => window.__mock.startCalls[0]);
+    assert.strictEqual(trimCall.trimStartSec, 1);
+    assert.strictEqual(trimCall.trimEndSec, 3);
+    await page.evaluate(() => window.__mock.emit('job:done', {
+      jobId: 7, status: 'done', outputPath: '/videos/out_trim.mp4',
+      outWidth: 1920, outHeight: 1080, sizeBytes: 1200000, elapsedMs: 1200,
+      mode: 'fast', targetHeight: 1080, quality: 'balanced', fallback: false, encoderUsed: 'h264_nvenc',
+    }));
+    await waitState(page, (st) => st.status === 'done', 5000, 'trim done');
+    const resultChipsText = await page.textContent('#resultChips');
+    assert.ok(resultChipsText.includes('NVENC'), 'encoder chip displayed: ' + resultChipsText);
+    record('v1.1 برش زمانی (Trim) + چیپ کدک سخت‌افزاری NVENC', true);
+
+    // 4. Batch Queue (multi-file drop & sequential execution)
+    await page.evaluate((paths) => window.__mock.drop({ type: 'drop', paths }), [FILES.main.path, FILES.ai.path]);
+    await waitState(page, (st) => st.queueLength === 2, 5000, 'queue loaded');
+    assert.strictEqual(await page.isVisible('#queuePanel'), true, 'queue panel visible');
+    await shot(page, '14-batch-queue.png');
+    await page.evaluate(() => { window.__mock.startCalls = []; });
+    await page.click('#startBtn');
+    await waitState(page, (st) => st.status === 'busy' && st.queueStatuses[0] === 'running', 5000, 'queue item 1 running');
+    await page.evaluate(() => window.__mock.emit('job:done', {
+      jobId: 7, status: 'done', outputPath: '/videos/out1.mp4',
+      outWidth: 1920, outHeight: 1080, sizeBytes: 1000000, elapsedMs: 1000,
+      mode: 'fast', targetHeight: 1080, quality: 'balanced', fallback: false, encoderUsed: 'h264_nvenc',
+    }));
+    await waitState(page, (st) => st.status === 'busy' && st.queueStatuses[0] === 'done' && st.queueStatuses[1] === 'running', 5000, 'queue item 2 running');
+    await page.evaluate(() => window.__mock.emit('job:done', {
+      jobId: 7, status: 'done', outputPath: '/videos/out2.mp4',
+      outWidth: 1920, outHeight: 1080, sizeBytes: 900000, elapsedMs: 900,
+      mode: 'fast', targetHeight: 1080, quality: 'balanced', fallback: false, encoderUsed: 'h264_nvenc',
+    }));
+    const finalQ = await waitState(page, (st) => st.status === 'done', 5000, 'queue done');
+    assert.deepStrictEqual(finalQ.queueStatuses, ['done', 'done']);
+    assert.strictEqual(await page.evaluate(() => window.__mock.startCalls.length), 2);
+    assert.deepStrictEqual(errors, [], 'v1.1 console errors: ' + errors.join(' | '));
+    record('v1.1 صف پردازش دسته‌ای (Batch Queue): پردازش متوالی ۲ ویدیو بدون خطا', true);
+  } finally {
+    await context.close();
+  }
+}
+
 async function main() {
   fs.mkdirSync(SHOTS, { recursive: true });
   const server = await startServer();
@@ -804,6 +911,7 @@ async function main() {
     await testHooksHiddenWhenNotE2E(browser, baseUrl);
     await testMainFlow(browser, baseUrl);
     await testSettingsPersistence(browser, baseUrl);
+    await testV11Features(browser, baseUrl);
   } finally {
     await browser.close();
     server.close();

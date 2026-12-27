@@ -8,6 +8,31 @@ use serde_json::Value;
 
 use crate::filters::{AiResource, Quality, RunMode, TARGET_HEIGHTS};
 
+/// UI language selection (`fa` = Persian RTL, `en` = English LTR).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    /// Persian (RTL) — default.
+    #[default]
+    Fa,
+    /// English (LTR).
+    En,
+}
+
+impl Language {
+    /// Lowercase wire representation.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fa => "fa",
+            Self::En => "en",
+        }
+    }
+}
+
+fn default_hw_encode() -> bool {
+    true
+}
+
 /// User-facing settings persisted between runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -18,8 +43,14 @@ pub struct Settings {
     pub mode: RunMode,
     /// AI resource profile (how much CPU/RAM AI processing may use).
     pub ai_resource: AiResource,
-    /// x264 quality preset.
+    /// x264 / HW quality preset.
     pub quality: Quality,
+    /// UI language (`"fa"` or `"en"`).
+    #[serde(default)]
+    pub language: Language,
+    /// Use verified hardware video encoding (NVENC/QSV/AMF/VAAPI) when available.
+    #[serde(default = "default_hw_encode")]
+    pub hw_encode: bool,
 }
 
 impl Default for Settings {
@@ -29,6 +60,8 @@ impl Default for Settings {
             mode: RunMode::Fast,
             ai_resource: AiResource::Auto,
             quality: Quality::Balanced,
+            language: Language::Fa,
+            hw_encode: true,
         }
     }
 }
@@ -72,6 +105,16 @@ pub fn sanitize(input: Option<&Value>) -> Settings {
             "fast" => s.quality = Quality::Fast,
             _ => {}
         }
+    }
+    if let Some(lang) = obj.get("language").and_then(Value::as_str) {
+        match lang {
+            "en" => s.language = Language::En,
+            "fa" => s.language = Language::Fa,
+            _ => {}
+        }
+    }
+    if let Some(hw) = obj.get("hwEncode").and_then(Value::as_bool) {
+        s.hw_encode = hw;
     }
     s
 }
@@ -136,18 +179,20 @@ mod tests {
         assert_eq!(sanitize(None), Settings::default());
         assert_eq!(
             sanitize(Some(
-                &json!({"targetHeight": 2160, "mode": "ai", "aiResource": "eco", "quality": "max"})
+                &json!({"targetHeight": 2160, "mode": "ai", "aiResource": "eco", "quality": "max", "language": "en", "hwEncode": false})
             )),
             Settings {
                 target_height: 2160,
                 mode: RunMode::Ai,
                 ai_resource: AiResource::Eco,
-                quality: Quality::Max
+                quality: Quality::Max,
+                language: Language::En,
+                hw_encode: false,
             }
         );
         assert_eq!(
             sanitize(Some(
-                &json!({"targetHeight": 999, "mode": "hack", "aiResource": "x", "quality": "ultra"})
+                &json!({"targetHeight": 999, "mode": "hack", "aiResource": "x", "quality": "ultra", "language": "zz", "hwEncode": "yes"})
             )),
             Settings::default()
         );
@@ -168,7 +213,9 @@ mod tests {
                 target_height: 1440,
                 mode: RunMode::Fast,
                 ai_resource: AiResource::Auto,
-                quality: Quality::Fast
+                quality: Quality::Fast,
+                language: Language::Fa,
+                hw_encode: true,
             }
         );
     }
@@ -179,10 +226,12 @@ mod tests {
         assert_eq!(load_settings(&dir), Settings::default());
         let saved = save_settings(
             &dir,
-            &json!({"targetHeight": 1440, "mode": "ai", "aiResource": "light", "quality": "max"}),
+            &json!({"targetHeight": 1440, "mode": "ai", "aiResource": "light", "quality": "max", "language": "en", "hwEncode": false}),
         );
         assert_eq!(saved, load_settings(&dir));
         assert_eq!(saved.target_height, 1440);
+        assert_eq!(saved.language, Language::En);
+        assert!(!saved.hw_encode);
         fs::write(settings_file(&dir), "{not json").unwrap();
         assert_eq!(load_settings(&dir), Settings::default());
         fs::remove_dir_all(&dir).unwrap();
@@ -191,9 +240,17 @@ mod tests {
     #[test]
     fn serialized_field_names_match_frontend_contract() {
         let text = serde_json::to_string(&Settings::default()).unwrap();
-        for key in ["targetHeight", "mode", "aiResource", "quality"] {
+        for key in [
+            "targetHeight",
+            "mode",
+            "aiResource",
+            "quality",
+            "language",
+            "hwEncode",
+        ] {
             assert!(text.contains(key), "missing {key} in {text}");
         }
         assert!(!text.contains("target_height"));
+        assert!(!text.contains("hw_encode"));
     }
 }
