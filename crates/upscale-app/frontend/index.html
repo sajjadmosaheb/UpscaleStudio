@@ -26,15 +26,25 @@
         </div>
         <div class="brand-text">
           <h1>Upscale<span>Studio</span></h1>
-          <p data-i18n="tagline">ارتقای کیفیت ویدیو؛ ساده، سریع و حرفه‌ای</p>
+          <p data-i18n="tagline">ارتقای کیفیت ویدیو و عکس؛ ساده، سریع و حرفه‌ای</p>
         </div>
       </div>
+      <nav class="media-tabs lockable" id="mediaTabGroup" role="tablist" aria-label="Media Type">
+        <button type="button" class="media-tab active" data-tab="video" role="tab" aria-selected="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5l5 2.5-5 2.5v-5z"/></svg>
+          <span data-i18n="tabVideo">ویدیو</span>
+        </button>
+        <button type="button" class="media-tab" data-tab="image" role="tab" aria-selected="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M21 15l-4.5-4.5L7 20"/></svg>
+          <span data-i18n="tabImage">عکس</span>
+        </button>
+      </nav>
       <div class="top-actions">
         <div class="lang-toggle" id="langGroup" role="radiogroup" aria-label="Language">
           <button type="button" class="lang-btn active" data-lang="fa" role="radio" aria-checked="true">FA</button>
           <button type="button" class="lang-btn" data-lang="en" role="radio" aria-checked="false">EN</button>
         </div>
-        <div class="pill-version"><span data-i18n="versionPrefix">نسخه</span> <b id="appVersion">۱.۱.۰</b></div>
+        <div class="pill-version"><span data-i18n="versionPrefix">نسخه</span> <b id="appVersion">۱.۳.۰</b></div>
       </div>
     </header>
 
@@ -47,15 +57,15 @@
               <path d="M12 16V4"/><path d="M7.5 8.5L12 4l4.5 4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>
             </svg>
           </div>
-          <h2 data-i18n="dropTitle">ویدیو را اینجا رها کنید</h2>
-          <p data-i18n="dropSub">یا برای انتخاب فایل (یا چند فایل برای صف) کلیک کنید</p>
-          <div class="formats">MP4 · MOV · MKV · AVI · WebM · M4V · TS</div>
+          <h2 id="dropTitle" data-i18n="dropTitle">ویدیو را اینجا رها کنید</h2>
+          <p id="dropSub" data-i18n="dropSub">یا برای انتخاب فایل (یا چند فایل برای صف) کلیک کنید</p>
+          <div class="formats" id="dropFormats">MP4 · MOV · MKV · AVI · WebM · M4V · TS</div>
           <button class="btn ghost" id="pickBtn" type="button" data-i18n="pickBtn">انتخاب ویدیو</button>
         </div>
 
         <div id="fileLoading" class="file-loading hidden">
           <div class="spinner small"></div>
-          <span data-i18n="readingVideo">در حال خواندن اطلاعات ویدیو…</span>
+          <span id="fileLoadingText" data-i18n="readingVideo">در حال خواندن اطلاعات ویدیو…</span>
         </div>
 
         <div id="fileView" class="file-view hidden">
@@ -112,8 +122,11 @@
       <!-- تنظیمات -->
       <section class="settings lockable" id="settingsSection">
         <div class="card setting-card">
-          <div class="setting-head"><span class="step" data-step="1">۱</span><h3 data-i18n="stepRes">رزولوشن هدف</h3></div>
-          <div class="segmented" id="resGroup" role="radiogroup" aria-label="رزولوشن هدف">
+          <div class="setting-head">
+            <span class="step" data-step="1">۱</span>
+            <h3 id="step1Title" data-i18n="stepRes">رزولوشن هدف</h3>
+          </div>
+          <div class="segmented video-only" id="resGroup" role="radiogroup" aria-label="رزولوشن هدف">
             <button type="button" class="seg-btn" data-value="1080" role="radio">
               <span class="seg-title">1080p</span><small class="seg-sub" data-sub="1080">Full HD</small>
             </button>
@@ -124,11 +137,22 @@
               <span class="seg-title">4K</span><small class="seg-sub" data-sub="2160">Ultra HD</small>
             </button>
           </div>
+          <div class="segmented image-only hidden" id="imgScaleGroup" role="radiogroup" aria-label="ضریب بزرگ‌نمایی">
+            <button type="button" class="seg-btn active" data-value="2" role="radio" aria-checked="true">
+              <span class="seg-title">2×</span><small class="seg-sub" data-img-sub="2" data-i18n="imgScale2Sub">سریع و طبیعی</small>
+            </button>
+            <button type="button" class="seg-btn" data-value="4" role="radio" aria-checked="false">
+              <span class="seg-title">4×</span><small class="seg-sub" data-img-sub="4" data-i18n="imgScale4Sub">حداکثر جزئیات</small>
+            </button>
+          </div>
         </div>
 
         <div class="card setting-card">
-          <div class="setting-head"><span class="step" data-step="2">۲</span><h3 data-i18n="stepQuality">کیفیت خروجی</h3></div>
-          <div class="segmented" id="qualityGroup" role="radiogroup" aria-label="کیفیت خروجی">
+          <div class="setting-head">
+            <span class="step" data-step="2">۲</span>
+            <h3 id="step2Title" data-i18n="stepQuality">کیفیت خروجی</h3>
+          </div>
+          <div class="segmented video-only" id="qualityGroup" role="radiogroup" aria-label="کیفیت خروجی">
             <button type="button" class="seg-btn" data-value="max" role="radio">
               <span class="seg-title" data-i18n="qualityMax">حداکثر</span><small class="seg-sub" data-i18n="qualityMaxSub">حجم بیشتر</small>
             </button>
@@ -139,7 +163,7 @@
               <span class="seg-title" data-i18n="qualityFast">کم‌حجم</span><small class="seg-sub" data-i18n="qualityFastSub">سریع‌تر</small>
             </button>
           </div>
-          <div class="codec-row">
+          <div class="codec-row video-only">
             <span class="codec-label" data-i18n="codecLabel">کدک خروجی:</span>
             <div class="segmented tiny" id="codecGroup" role="radiogroup" aria-label="Output Codec">
               <button type="button" class="seg-btn active" data-value="h264" role="radio" aria-checked="true">H.264</button>
@@ -150,6 +174,17 @@
               <input type="checkbox" id="preserveStreamsToggle" checked />
               <span data-i18n="preserveStreamsLabel">حفظ زیرنویس و فصل‌ها</span>
             </label>
+          </div>
+          <div class="segmented image-only hidden" id="imgFormatGroup" role="radiogroup" aria-label="فرمت خروجی عکس">
+            <button type="button" class="seg-btn active" data-value="png" role="radio" aria-checked="true">
+              <span class="seg-title">PNG</span><small class="seg-sub" data-i18n="imgFmtPngSub">بدون افت کیفیت</small>
+            </button>
+            <button type="button" class="seg-btn" data-value="jpg" role="radio" aria-checked="false">
+              <span class="seg-title">JPG</span><small class="seg-sub" data-i18n="imgFmtJpgSub">حجم کمتر · ۹۵٪</small>
+            </button>
+            <button type="button" class="seg-btn" data-value="webp" role="radio" aria-checked="false">
+              <span class="seg-title">WebP</span><small class="seg-sub" data-i18n="imgFmtWebpSub">مدرن و سبک</small>
+            </button>
           </div>
         </div>
 
@@ -165,7 +200,7 @@
                 <span class="hw-dot" id="hwGpuDot"></span>
                 <span id="hwGpuText" data-i18n="hwDetecting">در حال شناسایی سخت‌افزار…</span>
               </span>
-              <label class="hw-toggle" id="hwEncodeWrap">
+              <label class="hw-toggle video-only" id="hwEncodeWrap">
                 <input type="checkbox" id="hwEncodeToggle" checked />
                 <span id="hwEncodeText" data-i18n="hwEncodeCpuOnly">کدگذاری CPU (x264)</span>
               </label>
@@ -179,7 +214,7 @@
               </span>
               <span class="mode-body">
                 <span class="mode-title"><span data-i18n="modeFastTitle">بهبود سریع فیلتری (بدون هوش مصنوعی)</span> <span class="badge badge-teal" data-i18n="modeFastBadge">خیلی سریع</span></span>
-                <span class="mode-desc" data-i18n-html="modeFastDescHtml">حذف بلاک‌های فشرده‌سازی، مقیاس‌بندی Spline36 و شارپ‌سازی شفاف؛ <b>جزئیات جدید نمی‌سازد</b> — فوری روی هر سیستم.</span>
+                <span class="mode-desc" id="modeFastDesc" data-i18n-html="modeFastDescHtml">حذف بلاک‌های فشرده‌سازی، مقیاس‌بندی Spline36 و شارپ‌سازی شفاف؛ <b>جزئیات جدید نمی‌سازد</b> — فوری روی هر سیستم.</span>
               </span>
             </button>
             <button type="button" class="mode-option" data-mode="smart" role="radio">
@@ -188,7 +223,7 @@
               </span>
               <span class="mode-body">
                 <span class="mode-title"><span data-i18n="modeSmartTitle">بازسازی هوشمند (میانی)</span> <span class="badge badge-indigo" data-i18n="modeSmartBadge">عالی برای CPU / iGPU</span></span>
-                <span class="mode-desc" data-i18n="modeSmartDesc">حذف نویز زمانی چندفریمی، حذف بلاک قوی و شارپ‌سازی لبه‌محور — کیفیت بسیار بالاتر از حالت سریع و ۱۵× سریع‌تر از AI روی لپ‌تاپ.</span>
+                <span class="mode-desc" id="modeSmartDesc" data-i18n="modeSmartDesc">حذف نویز زمانی چندفریمی، حذف بلاک قوی و شارپ‌سازی لبه‌محور — کیفیت بسیار بالاتر از حالت سریع و ۱۵× سریع‌تر از AI روی لپ‌تاپ.</span>
               </span>
             </button>
             <button type="button" class="mode-option" data-mode="ai" role="radio">
@@ -197,7 +232,7 @@
               </span>
               <span class="mode-body">
                 <span class="mode-title"><span data-i18n="modeAiTitle">هوش مصنوعی Real-ESRGAN</span> <span class="badge badge-violet" data-i18n="modeAiBadge">حرفه‌ای · GPU</span></span>
-                <span class="mode-desc" data-i18n="modeAiDesc">بازسازی جزئیات و بافت‌ها با شبکه عصبی — حداکثر کیفیت برای گرافیک مجزا یا کلیپ‌های کوتاه.</span>
+                <span class="mode-desc" id="modeAiDesc" data-i18n="modeAiDesc">بازسازی جزئیات و بافت‌ها با شبکه عصبی — حداکثر کیفیت برای گرافیک مجزا یا کلیپ‌های کوتاه.</span>
               </span>
             </button>
           </div>
@@ -283,9 +318,9 @@
           <div class="result-actions">
             <button class="btn primary" id="playBtn" type="button">
               <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5L8 5.5z"/></svg>
-              <span data-i18n="playBtn">پخش ویدیو</span>
+              <span id="playBtnText" data-i18n="playBtn">پخش ویدیو</span>
             </button>
-            <button class="btn ghost compare-cta" id="compareBtn" type="button" title="مقایسه ویدیوی اصلی با خروجی نهایی ارتقایافته">
+            <button class="btn ghost compare-cta" id="compareBtn" type="button" title="مقایسه فایل اصلی با خروجی نهایی ارتقایافته">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M8 7L4 12l4 5"/><path d="M16 7l4 5-4 5"/></svg>
               <span data-i18n="compareBtn">مقایسه قبل و بعد</span>
             </button>
@@ -348,7 +383,7 @@
         <div class="cmp-error hidden" id="cmpError" data-i18n="compareError">ساخت پیش‌نمایش ممکن نشد.</div>
       </div>
       <div class="cmp-controls" id="cmpControls">
-        <div class="cmp-seek">
+        <div class="cmp-seek" id="cmpSeekWrap">
           <span class="cmp-ctrl-label" data-i18n="compareSeekLabel">ثانیهٔ فریم:</span>
           <input type="range" id="cmpTimeSlider" min="0" max="10" step="0.2" value="0" />
           <span class="cmp-time-readout" id="cmpTimeReadout">0:00</span>

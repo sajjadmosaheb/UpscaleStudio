@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
+use upscale_core::images::{is_image_path, ImageFormat};
 use upscale_core::jobs::{JobManager, JobOptions};
 use upscale_core::models::{discover_ai_models, user_models_dir};
 use upscale_core::paths::user_data_dir;
@@ -24,15 +25,17 @@ fn print_usage() {
 UpscaleStudio CLI v{ver} — Fast, 100% offline AI video upscaler (Rust)
 
 USAGE:
-  upscalestudio-cli <INPUT_VIDEO> [OPTIONS]
+  upscalestudio-cli <INPUT_VIDEO_OR_IMAGE> [OPTIONS]
   upscalestudio-cli --hardware [--tools-dir <DIR>] [--json]
   upscalestudio-cli --list-models [--tools-dir <DIR>] [--json]
 
 OPTIONS:
-  -m, --mode <fast|ai>              Processing mode (default: fast)
-  -r, --res <1080|1440|2160|2k|4k>  Target short-side resolution (default: 1080)
-  -q, --quality <max|balanced|fast> Output quality preset (default: balanced)
-  -c, --codec <h264|h265|av1>       Output video codec (default: h264)
+  -m, --mode <fast|smart|ai>        Processing mode (default: fast)
+  -r, --res <1080|1440|2160|2k|4k>  Video target short-side resolution (default: 1080)
+  -q, --quality <max|balanced|fast> Video output quality preset (default: balanced)
+  -c, --codec <h264|h265|av1>       Video output codec (default: h264)
+  -s, --scale <2|4>                 Image upscale factor (default: 2)
+  -f, --format <png|jpg|webp>       Image output format (default: png)
       --ai-resource <auto|light|eco> AI CPU/RAM resource profile (default: auto)
       --model <MODEL_ID>            AI model name (default: realesr-animevideov3)
       --trim <START-END>            Trim range, e.g. 0:10-0:30 or 5-15.5
@@ -103,6 +106,8 @@ struct CliArgs {
     res: u32,
     quality: String,
     codec: VideoCodec,
+    image_scale: u32,
+    image_format: ImageFormat,
     ai_resource: String,
     ai_model: Option<String>,
     trim_start: Option<f64>,
@@ -123,6 +128,8 @@ fn parse_args<I: IntoIterator<Item = String>>(iter: I) -> Result<CliArgs, String
         res: 1080,
         quality: "balanced".into(),
         codec: VideoCodec::H264,
+        image_scale: 2,
+        image_format: ImageFormat::Png,
         ai_resource: "auto".into(),
         hw_encode: true,
         preserve_streams: true,
@@ -153,6 +160,22 @@ fn parse_args<I: IntoIterator<Item = String>>(iter: I) -> Result<CliArgs, String
             "-c" | "--codec" => {
                 let v = it.next().ok_or("missing value for --codec")?;
                 cfg.codec = VideoCodec::parse(Some(&v));
+            }
+            "-s" | "--scale" => {
+                let v = it.next().ok_or("missing value for --scale")?;
+                let n: u32 = v
+                    .trim()
+                    .trim_end_matches(['x', 'X'])
+                    .parse()
+                    .map_err(|_| format!("invalid --scale '{v}'; expected 2 or 4"))?;
+                if n != 2 && n != 4 {
+                    return Err(format!("unsupported --scale '{v}'; expected 2 or 4"));
+                }
+                cfg.image_scale = n;
+            }
+            "-f" | "--format" => {
+                let v = it.next().ok_or("missing value for --format")?;
+                cfg.image_format = ImageFormat::parse(Some(&v));
             }
             "--ai-resource" => {
                 let v = it.next().ok_or("missing value for --ai-resource")?;
@@ -327,6 +350,7 @@ fn main() -> ExitCode {
     ));
     manager.set_user_models_dir(u_models);
 
+    let is_img = is_image_path(Path::new(&input_path));
     let job_opts = JobOptions {
         input_path: Some(input_path),
         mode: Some(args.mode),
@@ -339,6 +363,9 @@ fn main() -> ExitCode {
         hw_encode: Some(args.hw_encode),
         trim_start_sec: args.trim_start,
         trim_end_sec: args.trim_end,
+        media_type: Some(if is_img { "image" } else { "video" }.to_string()),
+        image_scale: Some(args.image_scale),
+        image_format: Some(args.image_format.as_str().to_string()),
     };
 
     let Some(started) = manager.start(job_opts) else {

@@ -43,6 +43,8 @@ pub struct CompareOptions {
     pub info: Option<VideoInfo>,
     /// Optional explicit timestamp (seconds) to inspect instead of the default midpoint.
     pub time_sec: Option<f64>,
+    /// Optional media type (`"video"` or `"image"`).
+    pub media_type: Option<String>,
 }
 
 /// Result of a compare request; only `ok` and `error` are set on failure.
@@ -142,6 +144,9 @@ pub fn make_thumbnail(tools_dir: &Path, file_path: &str, time_sec: f64) -> Thumb
             data_url: None,
         };
     }
+    if crate::images::is_image_path(Path::new(file_path)) {
+        return crate::images::make_image_thumbnail(tools_dir, file_path);
+    }
     let Ok((_guard, file)) = temp_view_dir() else {
         return ThumbnailResult {
             ok: false,
@@ -231,6 +236,12 @@ pub fn make_compare(tools_dir: &Path, opts: &CompareOptions) -> CompareResult {
     let output = opts.output_path.clone().unwrap_or_default();
     if output.is_empty() || !Path::new(&output).exists() {
         return CompareResult::fail("OUTPUT_NOT_FOUND");
+    }
+
+    if opts.media_type.as_deref() == Some("image")
+        || crate::images::is_image_path(Path::new(&output))
+    {
+        return crate::images::make_image_compare(tools_dir, &input, &output);
     }
 
     let ffmpeg = tool_path(tools_dir, "ffmpeg");
@@ -354,6 +365,7 @@ mod tests {
             target_height: Some(1080),
             info: None,
             time_sec: None,
+            media_type: None,
         };
         let res = make_compare(&tools, &missing);
         assert!(!res.ok);
@@ -369,6 +381,7 @@ mod tests {
             target_height: Some(1080),
             info: None,
             time_sec: None,
+            media_type: None,
         };
         let res = make_compare(&tools, &opts);
         assert!(!res.ok);

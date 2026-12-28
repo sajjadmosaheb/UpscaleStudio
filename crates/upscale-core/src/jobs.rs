@@ -33,6 +33,10 @@ use crate::filters::{
     AI_FIRST_BATCH, AI_JOBS_DEFAULT,
 };
 use crate::hardware::{probe_hw_encoders, HwEncoder};
+use crate::images::{
+    build_image_filter, build_image_output_name, compute_image_output_size, is_image_path,
+    normalize_image_scale, probe_image, ImageFormat, ImageInfo,
+};
 use crate::models::resolve_ai_model;
 use crate::paths::{make_temp_dir, remove_dir_with_retry};
 use crate::probe::{probe_video, VideoInfo};
@@ -68,9 +72,26 @@ pub struct JobOptions {
     pub trim_start_sec: Option<f64>,
     /// Optional clip end time in seconds.
     pub trim_end_sec: Option<f64>,
+    /// Optional media type (`"video"` or `"image"`). Auto-detected from extension when omitted.
+    pub media_type: Option<String>,
+    /// Still-image upscale factor (`2` or `4`; default `2`).
+    pub image_scale: Option<u32>,
+    /// Still-image output format (`"png"`, `"jpg"`, `"webp"`; default `"png"`).
+    pub image_format: Option<String>,
 }
 
 impl JobOptions {
+    /// Returns true when this job targets a still image.
+    pub fn is_image(&self) -> bool {
+        if let Some(kind) = self.media_type.as_deref() {
+            return kind.eq_ignore_ascii_case("image");
+        }
+        self.input_path
+            .as_deref()
+            .map(|p| is_image_path(Path::new(p)))
+            .unwrap_or(false)
+    }
+
     /// Normalized mode string (`"ai"`, `"smart"`, or `"fast"`).
     pub fn normalized_mode(&self) -> &'static str {
         match self.mode.as_deref() {
@@ -137,6 +158,8 @@ pub struct JobOutcome {
     pub job_id: u64,
     /// Always `"done"`.
     pub status: &'static str,
+    /// `"video"` or `"image"`.
+    pub media_type: &'static str,
     /// Path of the final output file.
     pub output_path: String,
     /// Encoded output width.
@@ -181,6 +204,7 @@ pub fn human_error(code: &str) -> &'static str {
     match code {
         "NOT_FOUND" => "فایل انتخاب‌شده پیدا نشد یا قابل دسترسی نیست.",
         "NO_VIDEO" => "این فایل شامل هیچ جریان ویدیویی نیست.",
+        "NO_IMAGE" => "این فایل یک تصویر معتبر نیست یا قابل خواندن نیست.",
         "PROBE_FAILED" => "اطلاعات ویدیو خوانده نشد؛ ممکن است فایل خراب یا پشتیبانی‌نشده باشد.",
         "ENCODE_FAILED" => "پردازش ویدیو با خطا مواجه شد. مطمئن شوید فضای کافی دیسک وجود دارد.",
         "SPAWN_FAILED" => "ابزار پردازش اجرا نشد. ممکن است فایل‌های برنامه ناقص باشند.",
@@ -468,6 +492,9 @@ impl JobManager {
             .filter(|s| !s.is_empty())
             .map(str::to_string)
             .ok_or_else(|| CoreError::new("INVALID_INPUT", ""))?;
+        if options.is_image() {
+            return self.run_image_job(job, options, input_path);
+        }
         let info = probe_video(&self.tools_dir, &input_path)?;
         if job.shared.is_cancelled() {
             return Err(CoreError::cancelled());
@@ -706,6 +733,7 @@ impl JobManager {
         Ok(JobOutcome {
             job_id: ctx.job_id,
             status: "done",
+            media_type: "video",
             output_path: out_path_str,
             out_width: out.out_width,
             out_height: out.out_height,
@@ -1386,6 +1414,7 @@ impl JobManager {
         Ok(JobOutcome {
             job_id: ctx.job_id,
             status: "done",
+            media_type: "video",
             output_path: out_path_str,
             out_width: out.out_width,
             out_height: out.out_height,
@@ -1398,6 +1427,404 @@ impl JobManager {
             codec: ctx.codec.as_str(),
             encoder_used,
             frames_processed: Some(done_count),
+            ai_stats: Some(ai_stats),
+        })
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Still-Image mode (fast, smart, and Real-ESRGAN AI)               */
+    /* ---------------------------------------------------------------- */
+
+    fn run_image_job(
+        &self,
+        job: &Arc<ActiveJob>,
+        options: &JobOptions,
+        input_path: String,
+    ) -> CoreResult<JobOutcome> {
+        let info = probe_image(&self.tools_dir, &input_path)?;
+        if job.shared.is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
+        self.event(
+            "job:probe",
+            &json!({
+                "jobId": job.id,
+                "mediaType": "image",
+                "name": info.name,
+                "sizeBytes": info.size_bytes,
+                "width": info.width,
+                "height": info.height,
+                "format": info.format,
+                "pixFmt": info.pix_fmt,
+            }),
+        );
+
+        let mode = options.normalized_mode();
+        let scale = normalize_image_scale(options.image_scale);
+        let format = ImageFormat::parse(options.image_format.as_deref());
+        let ai_resource = options.normalized_ai_resource();
+        let (ai_tile, ai_jobs) = ai_resource_plan(ai_resource, self.ai.tile, &self.ai.ai_jobs);
+
+        self.progress(json!({
+            "jobId": job.id,
+            "percent": 5,
+            "stage": if mode == "ai" { "ai" } else { "encode" },
+            "speed": null,
+            "etaSeconds": null,
+            "mode": mode,
+            "mediaType": "image",
+        }));
+
+        let outcome = if mode == "ai" {
+            match self.run_image_ai(
+                job,
+                &info,
+                scale,
+                format,
+                options.ai_model.as_deref(),
+                ai_tile,
+                &ai_jobs,
+            ) {
+                Ok(res) => res,
+                Err(err) if err.is_cancelled() => return Err(err),
+                Err(err) if err.code == "AI_FAILED" => {
+                    let detail = if err.detail.is_empty() {
+                        err.code.to_string()
+                    } else {
+                        err.detail.clone()
+                    };
+                    self.notice(json!({ "type": "ai_fallback", "detail": detail }));
+                    self.progress(json!({
+                        "jobId": job.id,
+                        "percent": 10,
+                        "stage": "encode",
+                        "speed": null,
+                        "etaSeconds": null,
+                        "mode": "fast",
+                        "mediaType": "image",
+                        "fallback": true,
+                    }));
+                    self.run_image_filter(job, &info, scale, format, false, true)?
+                }
+                Err(err) => return Err(err),
+            }
+        } else if mode == "smart" {
+            self.run_image_filter(job, &info, scale, format, true, false)?
+        } else {
+            self.run_image_filter(job, &info, scale, format, false, false)?
+        };
+
+        if job.shared.is_cancelled() {
+            let _ = fs::remove_file(&outcome.output_path);
+            return Err(CoreError::cancelled());
+        }
+        Ok(outcome)
+    }
+
+    fn run_image_filter(
+        &self,
+        job: &Arc<ActiveJob>,
+        info: &ImageInfo,
+        scale: u32,
+        format: ImageFormat,
+        smart: bool,
+        fallback: bool,
+    ) -> CoreResult<JobOutcome> {
+        if job.shared.is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
+        let mode_str = if smart { "smart" } else { "fast" };
+        let (out_w, out_h) = compute_image_output_size(info.width, info.height, scale)?;
+        let filter = build_image_filter(out_w, out_h, smart);
+        let out_path =
+            build_image_output_name(Path::new(&info.path), scale, format, |p| p.exists());
+        let out_path_str = out_path.to_string_lossy().into_owned();
+        let ffmpeg = tool_path(&self.tools_dir, "ffmpeg");
+
+        let mut args = vec![
+            "-hide_banner".to_string(),
+            "-loglevel".to_string(),
+            "error".to_string(),
+            "-i".to_string(),
+            info.path.clone(),
+            "-frames:v".to_string(),
+            "1".to_string(),
+            "-vf".to_string(),
+            filter,
+        ];
+        args.extend(format.ffmpeg_encode_args());
+        args.push("-y".to_string());
+        args.push(out_path_str.clone());
+
+        let res = run_streaming(&ffmpeg, &args, &job.shared, StreamOpts::default());
+        if job.shared.is_cancelled() {
+            let _ = fs::remove_file(&out_path);
+            return Err(CoreError::cancelled());
+        }
+        if res.code != 0 || !out_path.is_file() {
+            let _ = fs::remove_file(&out_path);
+            return Err(CoreError::new("ENCODE_FAILED", res.stderr.trim()));
+        }
+        self.progress(json!({
+            "jobId": job.id,
+            "percent": 100,
+            "stage": "encode",
+            "speed": null,
+            "etaSeconds": 0,
+            "mode": mode_str,
+            "mediaType": "image",
+        }));
+        let size_bytes = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
+        Ok(JobOutcome {
+            job_id: job.id,
+            status: "done",
+            media_type: "image",
+            output_path: out_path_str,
+            out_width: out_w,
+            out_height: out_h,
+            size_bytes,
+            elapsed_ms: job.started.elapsed().as_millis() as u64,
+            mode: mode_str,
+            target_height: out_h,
+            quality: format.as_str(),
+            fallback,
+            codec: format.as_str(),
+            encoder_used: format.label().to_string(),
+            frames_processed: Some(1),
+            ai_stats: None,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_image_ai(
+        &self,
+        job: &Arc<ActiveJob>,
+        info: &ImageInfo,
+        scale: u32,
+        format: ImageFormat,
+        ai_model: Option<&str>,
+        ai_tile: Option<u32>,
+        ai_jobs: &str,
+    ) -> CoreResult<JobOutcome> {
+        if job.shared.is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
+        if self.ai.force_ai_fail {
+            return Err(CoreError::new("AI_FAILED", "forced failure (test hook)"));
+        }
+        let ffmpeg = tool_path(&self.tools_dir, "ffmpeg");
+        let realesrgan = tool_path(&self.tools_dir, "realesrgan-ncnn-vulkan");
+        if !realesrgan.is_file() {
+            return Err(CoreError::new("AI_FAILED", "realesrgan binary not found"));
+        }
+        let user_models = lock(&self.user_models_dir).clone();
+        let Some(model) = resolve_ai_model(ai_model, &self.tools_dir, user_models.as_deref())
+        else {
+            return Err(CoreError::new(
+                "AI_FAILED",
+                "no valid AI model files (.bin/.param) found",
+            ));
+        };
+
+        let (out_w, out_h) = compute_image_output_size(info.width, info.height, scale)?;
+        let temp_root = make_temp_dir("upscalestudio-img-")
+            .map_err(|e| CoreError::new("AI_FAILED", format!("temp dir failed: {e}")))?;
+        let _temp_guard = TempRootGuard(temp_root.clone());
+
+        // Normalize input to PNG via FFmpeg so EXIF orientation, BMP, TIFF, AVIF, etc.
+        // always work cleanly with realesrgan-ncnn-vulkan.
+        let prep_in = temp_root.join("in.png");
+        let prep_args = vec![
+            "-hide_banner".to_string(),
+            "-loglevel".to_string(),
+            "error".to_string(),
+            "-i".to_string(),
+            info.path.clone(),
+            "-frames:v".to_string(),
+            "1".to_string(),
+            "-c:v".to_string(),
+            "png".to_string(),
+            "-y".to_string(),
+            prep_in.to_string_lossy().into_owned(),
+        ];
+        let prep_res = run_streaming(&ffmpeg, &prep_args, &job.shared, StreamOpts::default());
+        if job.shared.is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
+        if prep_res.code != 0 || !prep_in.is_file() {
+            return Err(CoreError::new("ENCODE_FAILED", prep_res.stderr.trim()));
+        }
+
+        let ai_out = temp_root.join("ai_out.png");
+        let mut esr_args = vec![
+            "-i".to_string(),
+            prep_in.to_string_lossy().into_owned(),
+            "-o".to_string(),
+            ai_out.to_string_lossy().into_owned(),
+            "-m".to_string(),
+            model.model_dir.to_string_lossy().into_owned(),
+            "-n".to_string(),
+            model.id.clone(),
+            "-s".to_string(),
+            model.scale.to_string(),
+            "-f".to_string(),
+            "png".to_string(),
+            "-j".to_string(),
+            ai_jobs.to_string(),
+        ];
+        if let Some(tile) = ai_tile {
+            esr_args.push("-t".to_string());
+            esr_args.push(tile.to_string());
+        }
+
+        let ai_started = Instant::now();
+        let mut stderr_buf = String::new();
+        let mut gpu_devices: Vec<String> = Vec::new();
+        let mut last_pct: f64 = 5.0;
+        let mut on_stderr = |chunk: &str| {
+            stderr_buf.push_str(chunk);
+            for dev in parse_ai_gpu_lines(chunk) {
+                if !gpu_devices.contains(&dev) {
+                    gpu_devices.push(dev);
+                }
+            }
+            let parsed = extract_ai_progress_updates(&stderr_buf);
+            stderr_buf = parsed.rest;
+            if let Some(&pct) = parsed.updates.last() {
+                let mapped = (5.0 + pct * 0.85).clamp(5.0, 90.0);
+                if mapped > last_pct {
+                    last_pct = mapped;
+                    self.progress(json!({
+                        "jobId": job.id,
+                        "percent": clamp_percent(mapped),
+                        "stage": "ai",
+                        "framesDone": 0,
+                        "framesTotal": 1,
+                        "activeFramePercent": pct.clamp(0.0, 100.0),
+                        "mode": "ai",
+                        "mediaType": "image",
+                    }));
+                }
+            }
+        };
+
+        let ai_res = run_streaming(
+            &realesrgan,
+            &esr_args,
+            &job.shared,
+            StreamOpts {
+                cwd: Some(&self.tools_dir),
+                on_stderr: Some(&mut on_stderr),
+                ..Default::default()
+            },
+        );
+        let ai_ms = ai_started.elapsed().as_millis() as u64;
+        if job.shared.is_cancelled() {
+            return Err(CoreError::cancelled());
+        }
+        if ai_res.code != 0 || !ai_out.is_file() {
+            return Err(CoreError::new("AI_FAILED", ai_res.stderr.trim()));
+        }
+
+        self.progress(json!({
+            "jobId": job.id,
+            "percent": 92,
+            "stage": "encode",
+            "mode": "ai",
+            "mediaType": "image",
+        }));
+
+        let out_path =
+            build_image_output_name(Path::new(&info.path), scale, format, |p| p.exists());
+        let out_path_str = out_path.to_string_lossy().into_owned();
+        let encode_started = Instant::now();
+
+        let exact_match = model.scale == scale && format == ImageFormat::Png;
+        if exact_match {
+            if fs::rename(&ai_out, &out_path).is_err() {
+                fs::copy(&ai_out, &out_path).map_err(|e| {
+                    CoreError::new("ENCODE_FAILED", format!("write output failed: {e}"))
+                })?;
+            }
+        } else {
+            let mut fin_args = vec![
+                "-hide_banner".to_string(),
+                "-loglevel".to_string(),
+                "error".to_string(),
+                "-i".to_string(),
+                ai_out.to_string_lossy().into_owned(),
+                "-frames:v".to_string(),
+                "1".to_string(),
+            ];
+            if model.scale != scale {
+                fin_args.push("-vf".to_string());
+                fin_args.push(format!(
+                    "zscale=w={out_w}:h={out_h}:filter=spline36:dither=error_diffusion"
+                ));
+            }
+            fin_args.extend(format.ffmpeg_encode_args());
+            fin_args.push("-y".to_string());
+            fin_args.push(out_path_str.clone());
+
+            let fin_res = run_streaming(&ffmpeg, &fin_args, &job.shared, StreamOpts::default());
+            if job.shared.is_cancelled() {
+                let _ = fs::remove_file(&out_path);
+                return Err(CoreError::cancelled());
+            }
+            if fin_res.code != 0 || !out_path.is_file() {
+                let _ = fs::remove_file(&out_path);
+                return Err(CoreError::new("ENCODE_FAILED", fin_res.stderr.trim()));
+            }
+        }
+
+        self.progress(json!({
+            "jobId": job.id,
+            "percent": 100,
+            "stage": "encode",
+            "etaSeconds": 0,
+            "mode": "ai",
+            "mediaType": "image",
+        }));
+
+        let size_bytes = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
+        let encode_ms = encode_started.elapsed().as_millis() as u64;
+        let total_ms = job.started.elapsed().as_millis() as u64;
+        let ai_stats = AiStats {
+            frames: 1,
+            batches: 1,
+            first_batch: 1,
+            batch_size: 1,
+            ai_jobs: ai_jobs.to_string(),
+            tile: match ai_tile {
+                Some(t) => json!(t),
+                None => json!("auto"),
+            },
+            gpu_devices,
+            timings_ms: AiTimings {
+                extract: 0,
+                ai: ai_ms,
+                encode: encode_ms,
+                total: total_ms,
+            },
+            ai_fps: None,
+        };
+
+        Ok(JobOutcome {
+            job_id: job.id,
+            status: "done",
+            media_type: "image",
+            output_path: out_path_str,
+            out_width: out_w,
+            out_height: out_h,
+            size_bytes,
+            elapsed_ms: total_ms,
+            mode: "ai",
+            target_height: out_h,
+            quality: format.as_str(),
+            fallback: false,
+            codec: format.as_str(),
+            encoder_used: format.label().to_string(),
+            frames_processed: Some(1),
             ai_stats: Some(ai_stats),
         })
     }

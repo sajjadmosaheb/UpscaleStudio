@@ -4,7 +4,7 @@
 
 # UpscaleStudio
 
-**Fast, lightweight, 100% offline AI video upscaler built with Rust & Tauri 2.**
+**Fast, lightweight, 100% offline AI video & photo upscaler built with Rust & Tauri 2.**
 
 [![Release](https://img.shields.io/github/v/release/sajjadmosaheb/UpscaleStudio?style=flat-square&color=00c2a8)](https://github.com/sajjadmosaheb/UpscaleStudio/releases/latest)
 [![Built with Rust](https://img.shields.io/badge/Built%20with-Rust%20%2B%20Tauri%202-dea584?style=flat-square&logo=rust)](https://www.rust-lang.org/)
@@ -21,25 +21,26 @@
 
 ## English
 
-**UpscaleStudio** is an open-source, completely offline desktop application that upscales low-resolution videos up to **1080p, 1440p (2K), or 4K**.
+**UpscaleStudio** is an open-source, completely offline desktop application that upscales low-resolution **videos** (up to **1080p, 1440p/2K, or 4K**) and **photos** (**2× / 4×** to PNG, JPG, or WebP).
 
 Rewritten from the ground up with a **Rust** processing core and a **Tauri 2** native desktop shell, it delivers instant startup, minimal RAM overhead, and compact self-contained bundles — with **FFmpeg** and **Real-ESRGAN (NCNN/Vulkan)** ready out of the box.
 
 ### Key Features
 
 - **100% Offline & Private** — Everything runs locally on your machine. No cloud uploads, no accounts, no internet required.
-- **Rust + Tauri 2 Architecture + Standalone CLI** — Native performance, low memory footprint, compact bundles, plus `upscalestudio-cli` for terminal/headless batch automation.
+- **Video + Photo Tabs in One App** — Switch seamlessly between **Video** (`MP4 / MOV / MKV / AVI / WebM / TS`) and **Photo** (`PNG / JPG / WebP / BMP / TIFF / AVIF`) upscaling with preserved per-tab queues and auto-switch on drag & drop.
+- **3 Processing Modes for Every Hardware Tier** — **Fast Filter** (instant on any CPU), **Smart Detail** (middle mode built for CPU / Intel iGPU laptops with 7-frame temporal denoising for video and full-chroma spatial cleanup for photos), and **Real-ESRGAN Neural AI**.
+- **Built-in AI Model Guide & One-Click Installer** — Browse curated NCNN models (`Upscayl Lite 4×`, `Digital Art / Anime`, `4x-UltraSharp`, `4x-Remacri`, `High-Fidelity Photo`) and download them straight into your local `models/` folder, or drop in any custom `.bin` + `.param` pair.
+- **Rust + Tauri 2 Architecture + Standalone CLI** — Native performance, low memory footprint, compact bundles, plus `upscalestudio-cli` for terminal/headless video & photo batch automation.
 - **Pre-Start GPU Detection & Hardware Encoding (`NVENC` / `QSV` / `AMF` / `VAAPI`)** — Detects Vulkan GPUs and verified hardware video encoders before you start, with automatic transparent fallback to software encoding.
-- **Pipelined AI Super-Resolution (Real-ESRGAN)** — Streams upscaled batches directly into FFmpeg (`image2pipe`) and deletes temp frames immediately (minimal disk I/O), with **Modular Offline Models** (drop any `.bin`/`.param` NCNN model into your local models folder).
-- **AI Resource Profiles** — Choose between **Auto**, **Light** (tile 192), and **Eco** (tile 128) to keep CPU and RAM usage comfortable on systems without a discrete GPU.
-- **Modern Output Codecs (`H.264` / `H.265 HEVC` / `AV1`)** — Compact 4K encoding plus optional subtitle & chapter stream preservation.
-- **Fast Filter Mode (No GPU Required)** — Instant Lanczos scaling + gentle sharpening/cleanup when you need quick results on any hardware. Automatic fallback to fast mode if AI is unavailable.
-- **Time Trim & Batch Queue** — Upscale only the clip range you need (`Start` → `End`) or drop multiple videos to process them sequentially.
-- **Interactive Compare 2.0** — Split-screen before/after slider with timestamp frame scrubbing and **1× / 2× / 4× zoom**.
+- **Pipelined AI Frame Streaming (Minimal Disk I/O)** — Streams upscaled batches directly into FFmpeg (`image2pipe`) and deletes temp frames immediately (~90% lower temp disk usage).
+- **Modern Output Codecs (`H.264` / `H.265 HEVC` / `AV1`) & Photo Formats (`PNG` / `JPG` / `WebP`)** — Plus optional subtitle & chapter preservation for videos.
+- **Time Trim & Always-Visible Batch Queue** — Upscale only the clip range you need (`Start` → `End`) or drop multiple videos/photos to process them sequentially.
+- **Interactive Compare 2.0** — Split-screen before/after slider with timestamp frame scrubbing (videos) and **1× / 2× / 4× zoom** (videos & photos).
 - **Bilingual UI (`FA / EN`)** — Instant switching between Persian (RTL) and English (LTR) interfaces.
-- **Cross-Platform** — Prebuilt packages for **Linux** (`.deb`, `.AppImage`), **Windows** (portable `.zip`), and GitHub Actions CI/CD with **macOS Apple Silicon** support.
+- **Cross-Platform** — Prebuilt packages for **Linux** (`.deb`, `.AppImage`), **Windows** (portable `.zip`), and GitHub Actions CI/CD with **macOS Apple Silicon** CLI support.
 
-See [**ROADMAP.md**](ROADMAP.md) for the full version history.
+See [**ROADMAP.md**](ROADMAP.md) for the full version history and upcoming Android support.
 
 ### CLI Usage (`upscalestudio-cli`)
 
@@ -49,6 +50,12 @@ upscalestudio-cli --hardware
 
 # List local built-in & custom NCNN AI models
 upscalestudio-cli --list-models
+
+# Upscale a photo 4x to lossless PNG using AI mode
+upscalestudio-cli photo.jpg --mode ai --scale 4 --format png
+
+# Upscale a video using Smart middle mode (fast on CPU / iGPU laptops)
+upscalestudio-cli input.mp4 --mode smart --res 1080
 
 # Upscale a trimmed clip to 4K H.265 using AI mode
 upscalestudio-cli input.mp4 --mode ai --res 4k --codec h265 --trim 0:10-0:30
@@ -62,53 +69,53 @@ upscalestudio-cli input.mp4 --mode fast --res 1080 --json
 ### Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/welcome.png" alt="UpscaleStudio Home Screen" width="85%" />
+  <img src="docs/screenshots/welcome.png" alt="UpscaleStudio Video Tab" width="85%" />
   <br />
-  <em>Main interface — drag & drop any video, pick target resolution, quality, and processing mode</em>
+  <em>Video tab — 3 processing modes (Fast, Smart CPU/iGPU, Neural AI), hardware detection, and Video | Photo tab switcher</em>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/ai-progress.png" alt="AI Upscaling in Progress" width="85%" />
+  <img src="docs/screenshots/photo-tab.png" alt="UpscaleStudio Photo Tab" width="85%" />
   <br />
-  <em>AI upscaling in progress with real-time per-frame progress, ETA, and AI resource profiles</em>
+  <em>Photo tab — 2×/4× upscaling, PNG/JPG/WebP output, batch queue, and offline Real-ESRGAN models</em>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/ai-done.png" alt="Upscaling Complete" width="85%" />
+  <img src="docs/screenshots/photo-compare.png" alt="Interactive Before/After Comparison" width="85%" />
   <br />
-  <em>Completed output with one-click playback, interactive before/after comparison, and folder reveal</em>
+  <em>Interactive Before / After comparison with 1× / 2× / 4× zoom</em>
 </p>
 
 ---
 
 ### Download & Install
 
-Grab the latest **`v1.2.0`** builds from the [**Releases**](https://github.com/sajjadmosaheb/UpscaleStudio/releases/latest) page:
+Grab the latest **`v1.3.0`** builds from the [**Releases**](https://github.com/sajjadmosaheb/UpscaleStudio/releases/latest) page:
 
 #### Linux (`.deb` — Ubuntu 22.04+ / Debian 12+)
 
 Run inside the folder where you downloaded the `.deb` file (e.g. `cd ~/Downloads`):
 
 ```bash
-sudo apt install ./upscalestudio_1.2.0_amd64.deb
+sudo apt install ./upscalestudio_1.3.0_amd64.deb
 upscalestudio
 ```
 
 #### Linux (`.AppImage` — Universal)
 
 ```bash
-chmod +x UpscaleStudio-1.2.0-x86_64.AppImage
-./UpscaleStudio-1.2.0-x86_64.AppImage
+chmod +x UpscaleStudio-1.3.0-x86_64.AppImage
+./UpscaleStudio-1.3.0-x86_64.AppImage
 # If FUSE2 is not installed:
-./UpscaleStudio-1.2.0-x86_64.AppImage --appimage-extract-and-run
+./UpscaleStudio-1.3.0-x86_64.AppImage --appimage-extract-and-run
 ```
 
 > **Tip:** On VMs or unusual GPU drivers with WebKitGTK rendering glitches, launch with `WEBKIT_DISABLE_DMABUF_RENDERER=1 upscalestudio`.
 
 #### Windows (Portable `.zip` — Windows 10 / 11 x64)
 
-1. Download and extract `UpscaleStudio-1.2.0-win32-x64.zip`.
-2. Run `UpscaleStudio.exe` directly — no installer required (also includes `upscalestudio-cli.exe`).
+1. Download and extract `UpscaleStudio-1.3.0-win32-x64.zip`.
+2. Run `UpscaleStudio.exe` directly — no installer required (also includes `upscalestudio-cli.exe`, `ffmpeg`, and `realesrgan-ncnn-vulkan`).
 3. Requires the Microsoft WebView2 Runtime (preinstalled on Windows 11 and most Windows 10 systems).
 
 #### Standalone CLI (`Linux` / `Windows` / `macOS Apple Silicon`)
@@ -185,40 +192,40 @@ WIN_TOOLS_SRC=/path/to/tools/win32-x64 scripts/build-windows.sh
 
 ## فارسی
 
-**UpscaleStudio** یک برنامه دسکتاپ متن‌باز و **کاملاً آفلاین** برای ارتقای کیفیت و رزولوشن ویدیوهای کم‌کیفیت (تا **1080p، 1440p و 4K**) با کمک هوش مصنوعی است.
+**UpscaleStudio** یک برنامه دسکتاپ متن‌باز و **کاملاً آفلاین** برای ارتقای کیفیت و رزولوشن **ویدیوهای کم‌کیفیت** (تا **1080p، 1440p و 4K**) و **عکس‌ها** (**۲× و ۴×** با فرمت PNG / JPG / WebP) با کمک هوش مصنوعی است.
 
 هسته پردازشی این نسخه از صفر با زبان **Rust** و پوسته سبک **Tauri 2** ساخته شده است؛ به همین دلیل اجرای بسیار سریع، مصرف رم پایین و حجم بسته بسیار کمتری نسبت به نسخه‌های Electron دارد و تمام ابزارهای مورد نیاز (**FFmpeg** و **Real-ESRGAN**) درون آن قرار گرفته‌اند.
 
 ### ویژگی‌های اصلی
 
-- **کاملاً آفلاین و خصوصی:** تمام پردازش‌ها روی سیستم خودتان انجام می‌شود؛ بدون نیاز به اینترنت و بدون آپلود ویدیو به هیچ سروری.
-- **ساخته‌شده با Rust و Tauri 2:** سریع، سبک، پایدار و کم‌مصرف.
+- **کاملاً آفلاین و خصوصی:** تمام پردازش‌ها روی سیستم خودتان انجام می‌شود؛ بدون نیاز به اینترنت و بدون آپلود ویدیو یا عکس به هیچ سروری.
+- **تب جداگانه ویدیو و عکس (`ویدیو | عکس`):** ارتقای کیفیت ویدیو و عکس در یک برنامه واحد با حفظ وضعیت صف هر تب و تشخیص خودکار هنگام Drag & Drop.
+- **۳ حالت پردازش برای هر سخت‌افزاری:** حالت **سریع فیلتری** (فوری روی هر سیستم)، حالت **بازسازی هوشمند میانی** (عالی برای لپ‌تاپ‌های بدون گرافیک مجزا با CPU/iGPU)، و حالت حرفه‌ای **هوش مصنوعی Real-ESRGAN**.
+- **راهنمای مدل‌های AI و دانلود مستقیم داخل اپ:** مشاهده مدل‌های پیشنهادی (`Upscayl Lite 4×`، `4x-UltraSharp`، `Digital Art / Anime`، `High-Fidelity Photo`) و دانلود یک‌کلیک مستقیم در پوشه `models/`.
+- **ساخته‌شده با Rust و Tauri 2:** سریع، سبک، پایدار و کم‌مصرف + ابزار خط فرمان مستقل `upscalestudio-cli`.
 - **رابط کاربری دوزبانه (`FA / EN`):** تغییر لحظه‌ای بین فارسی (راست‌به‌چپ) و انگلیسی (چپ‌به‌راست).
 - **تشخیص سخت‌افزار قبل از شروع + کدگذاری سخت‌افزاری:** شناسایی کارت گرافیک Vulkan و پشتیبانی از کدگذاری سخت‌افزاری `NVENC / QSV / AMF / VAAPI` با fallback خودکار به `x264`.
-- **برش زمانی (Trim) و صف پردازش دسته‌ای (Batch Queue):** ارتقای فقط بازهٔ زمانی دلخواه از ویدیو، یا رها کردن چند ویدیو برای پردازش پشت‌سرهم.
-- **ارتقای کیفیت با هوش مصنوعی (Real-ESRGAN):** بازسازی جزئیات و بافت تصویر با مدل `realesr-animevideov3`. روی کارت‌های گرافیک سازگار با **Vulkan** بسیار سریع عمل می‌کند و روی سیستم‌های بدون گرافیک مجزا (CPU) نیز قابل استفاده است.
-- **پروفایل‌های مصرف منابع هوش مصنوعی:** سه حالت **خودکار**، **کم‌مصرف** و **خیلی کم** برای کنترل فشار روی CPU و رم در سیستم‌های ضعیف‌تر یا بدون GPU.
-- **حالت بهبود سریع فیلتری (بدون نیاز به GPU):** مقیاس‌بندی Lanczos و شارپ‌سازی ملایم روی هر سیستمی؛ اگر GPU در دسترس نباشد، برنامه به‌صورت خودکار به این حالت برمی‌گردد.
-- **نمایش دقیق پیشرفت و مقایسه واقعی قبل و بعد:** نمایش شماره فریم، درصد فریم جاری، ETA و اسلایدر مقایسه مستقیم.
-- **پشتیبانی از لینوکس و ویندوز:** آماده اجرا بدون نیاز به تنظیمات پیچیده. برای دیدن ویژگی‌های آینده [**ROADMAP.md**](ROADMAP.md) را ببینید.
+- **برش زمانی (Trim) و صف پردازش دسته‌ای (Batch Queue):** ارتقای فقط بازهٔ زمانی دلخواه از ویدیو، یا رها کردن چند ویدیو/عکس برای پردازش پشت‌سرهم.
+- **مقایسه قبل و بعد نسخه ۲.۰:** اسلایدر مقایسه مستقیم با انتخاب ثانیه فریم و زوم `1× / 2× / 4×`.
+- **پشتیبانی از لینوکس و ویندوز:** آماده اجرا بدون نیاز به تنظیمات پیچیده. برای دیدن نقشه راه (از جمله نسخه اندروید) [**ROADMAP.md**](ROADMAP.md) را ببینید.
 
 ### دانلود و نصب
 
-آخرین نسخه آماده اجرا (**`v1.2.0`**) برای لینوکس، ویندوز و CLI مک را از بخش [**Releases**](https://github.com/sajjadmosaheb/UpscaleStudio/releases/latest) دانلود کنید:
+آخرین نسخه آماده اجرا (**`v1.3.0`**) برای لینوکس، ویندوز و CLI مک را از بخش [**Releases**](https://github.com/sajjadmosaheb/UpscaleStudio/releases/latest) دانلود کنید:
 
-- **لینوکس (اوبونتو ۲۲.۰۴ به بالا / دبیان ۱۲ به بالا):** فایل `upscalestudio_1.2.0_amd64.deb` را دانلود کرده و در همان پوشه‌ای که فایل ذخیره شده (مثلاً `cd ~/Downloads`) دستور زیر را اجرا کنید:
+- **لینوکس (اوبونتو ۲۲.۰۴ به بالا / دبیان ۱۲ به بالا):** فایل `upscalestudio_1.3.0_amd64.deb` را دانلود کرده و در همان پوشه‌ای که فایل ذخیره شده (مثلاً `cd ~/Downloads`) دستور زیر را اجرا کنید:
 
 </div>
 
 ```bash
-sudo apt install ./upscalestudio_1.2.0_amd64.deb
+sudo apt install ./upscalestudio_1.3.0_amd64.deb
 upscalestudio
 ```
 
 <div dir="rtl">
 
-- **لینوکس (نسخه عمومی AppImage):** فایل `UpscaleStudio-1.2.0-x86_64.AppImage` را دانلود کرده، دسترسی اجرا بدهید و اجرا کنید.
-- **ویندوز (۶۴ بیتی پرتابل):** فایل `UpscaleStudio-1.2.0-win32-x64.zip` را استخراج کرده و مستقیماً `UpscaleStudio.exe` را اجرا کنید (بدون نیاز به نصب؛ شامل `upscalestudio-cli.exe` نیز هست).
+- **لینوکس (نسخه عمومی AppImage):** فایل `UpscaleStudio-1.3.0-x86_64.AppImage` را دانلود کرده، دسترسی اجرا بدهید و اجرا کنید.
+- **ویندوز (۶۴ بیتی پرتابل):** فایل `UpscaleStudio-1.3.0-win32-x64.zip` را استخراج کرده و مستقیماً `UpscaleStudio.exe` را اجرا کنید (بدون نیاز به نصب؛ شامل `ffmpeg`، `realesrgan-ncnn-vulkan` و `upscalestudio-cli.exe`).
 - **نسخه خط فرمان مستقل (`upscalestudio-cli`):** برای لینوکس، ویندوز و macOS Apple Silicon در صفحه Releases قابل دانلود است.
 
 ### مدل‌های پیشنهادی AI (اختیاری و کاملاً آفلاین)

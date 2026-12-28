@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::filters::{AiResource, Quality, RunMode, VideoCodec, TARGET_HEIGHTS};
+use crate::images::{ImageFormat, IMAGE_SCALES};
 use crate::models::DEFAULT_AI_MODEL;
 
 /// UI language selection (`fa` = Persian RTL, `en` = English LTR).
@@ -42,6 +43,10 @@ fn default_ai_model() -> String {
     DEFAULT_AI_MODEL.to_string()
 }
 
+fn default_image_scale() -> u32 {
+    2
+}
+
 /// User-facing settings persisted between runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -69,6 +74,12 @@ pub struct Settings {
     /// Use verified hardware video encoding (NVENC/QSV/AMF/VAAPI) when available.
     #[serde(default = "default_hw_encode")]
     pub hw_encode: bool,
+    /// Still-image upscale factor (`2` or `4`).
+    #[serde(default = "default_image_scale")]
+    pub image_scale: u32,
+    /// Still-image output format (`png`, `jpg`, or `webp`).
+    #[serde(default)]
+    pub image_format: ImageFormat,
 }
 
 impl Default for Settings {
@@ -83,6 +94,8 @@ impl Default for Settings {
             preserve_streams: true,
             language: Language::Fa,
             hw_encode: true,
+            image_scale: 2,
+            image_format: ImageFormat::Png,
         }
     }
 }
@@ -160,6 +173,26 @@ pub fn sanitize(input: Option<&Value>) -> Settings {
     if let Some(hw) = obj.get("hwEncode").and_then(Value::as_bool) {
         s.hw_encode = hw;
     }
+    if let Some(scale) = obj.get("imageScale") {
+        let n = match scale {
+            Value::Number(n) => n.as_u64().map(|v| v as u32),
+            Value::String(text) => text.trim().parse::<u32>().ok(),
+            _ => None,
+        };
+        if let Some(n) = n {
+            if IMAGE_SCALES.contains(&n) {
+                s.image_scale = n;
+            }
+        }
+    }
+    if let Some(fmt) = obj.get("imageFormat").and_then(Value::as_str) {
+        match fmt.trim().to_ascii_lowercase().as_str() {
+            "png" => s.image_format = ImageFormat::Png,
+            "jpg" | "jpeg" => s.image_format = ImageFormat::Jpg,
+            "webp" => s.image_format = ImageFormat::Webp,
+            _ => {}
+        }
+    }
     s
 }
 
@@ -235,6 +268,8 @@ mod tests {
                 preserve_streams: false,
                 language: Language::En,
                 hw_encode: false,
+                image_scale: 2,
+                image_format: ImageFormat::Png,
             }
         );
         assert_eq!(

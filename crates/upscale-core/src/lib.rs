@@ -10,6 +10,7 @@ pub mod compare;
 pub mod error;
 pub mod filters;
 pub mod hardware;
+pub mod images;
 pub mod jobs;
 pub mod logging;
 pub mod models;
@@ -32,6 +33,11 @@ pub use filters::{
     AI_JOBS_DEFAULT, TARGET_HEIGHTS,
 };
 pub use hardware::{detect_hardware, HardwareCapabilities, HwEncoder};
+pub use images::{
+    build_image_filter, build_image_output_name, compute_image_output_size, is_image_path,
+    make_image_compare, make_image_thumbnail, normalize_image_scale, probe_image, ImageFormat,
+    ImageInfo, IMAGE_EXTENSIONS, IMAGE_SCALES,
+};
 pub use models::{
     discover_ai_models, download_curated_model, find_curated_model, parse_model_stem,
     resolve_ai_model, user_models_dir, AiModelEntry, CuratedModel, CURATED_MODELS,

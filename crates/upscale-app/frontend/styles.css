@@ -728,7 +728,6 @@ main {
   line-height: 1.5;
   font-weight: 400;
   transition: color 0.2s;
-  direction: ltr;
 }
 
 .seg-btn.active {
@@ -2253,3 +2252,78 @@ body.is-busy .drop-card {
 .queue-add-btn:hover {
   background: rgba(45, 212, 191, 0.14);
 }
+
+/* ==========================================================================
+   Media Type Tab Switcher (Video | Photo)
+   ========================================================================== */
+
+.topbar {
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.media-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--border-strong);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 8px 24px -14px rgba(0, 0, 0, 0.7);
+}
+
+.media-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 108px;
+  padding: 7px 18px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--muted);
+  border: 1px solid transparent;
+  transition: background 0.22s var(--ease), color 0.22s var(--ease), border-color 0.22s var(--ease), box-shadow 0.22s var(--ease), transform 0.14s;
+}
+
+.media-tab svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  opacity: 0.8;
+  transition: opacity 0.2s;
+}
+
+.media-tab:hover {
+  color: #e6ecff;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.media-tab:active {
+  transform: scale(0.98);
+}
+
+.media-tab.active {
+  color: #ffffff;
+  background: linear-gradient(135deg, rgba(45, 212, 191, 0.24), rgba(99, 102, 241, 0.28));
+  border-color: rgba(45, 212, 191, 0.55);
+  box-shadow: 0 8px 20px -10px rgba(45, 212, 191, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.media-tab.active svg {
+  opacity: 1;
+  color: var(--teal-soft);
+}
+
+body.is-busy .media-tabs {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* Keep compare controls aligned neatly when video seek slider is hidden on Photo tab */
+.cmp-controls:has(#cmpSeekWrap.hidden) {
+  justify-content: center;
+}
+

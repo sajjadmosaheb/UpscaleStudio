@@ -9,6 +9,7 @@ use tauri::State;
 use upscale_core::compare::{
     make_compare as make_compare_core, make_thumbnail as make_thumbnail_core, CompareOptions,
 };
+use upscale_core::images::{probe_image as probe_image_core, IMAGE_EXTENSIONS};
 use upscale_core::jobs::JobOptions;
 use upscale_core::logging::log_event;
 use upscale_core::probe::probe_video as probe_video_core;
@@ -34,9 +35,10 @@ fn probe_message(code: &str) -> &'static str {
     match code {
         "NOT_FOUND" => "فایل انتخاب‌شده پیدا نشد یا قابل دسترسی نیست.",
         "NO_VIDEO" => "این فایل شامل هیچ جریان ویدیویی نیست.",
-        "PROBE_FAILED" => "اطلاعات ویدیو خوانده نشد؛ ممکن است فایل خراب یا پشتیبانی‌نشده باشد.",
+        "NO_IMAGE" => "این فایل یک تصویر معتبر نیست یا قابل خواندن نیست.",
+        "PROBE_FAILED" => "اطلاعات فایل خوانده نشد؛ ممکن است فایل خراب یا پشتیبانی‌نشده باشد.",
         "INVALID_PATH" => "مسیر فایل نامعتبر است.",
-        _ => "اطلاعات ویدیو خوانده نشد؛ ممکن است فایل خراب یا پشتیبانی‌نشده باشد.",
+        _ => "اطلاعات فایل خوانده نشد؛ ممکن است فایل خراب یا پشتیبانی‌نشده باشد.",
     }
 }
 
@@ -122,6 +124,67 @@ pub async fn pick_files() -> Value {
             })
         }
         _ => json!({ "canceled": true, "paths": [] }),
+    }
+}
+
+/// Opens the native still-image file picker allowing multiple selections for batch queuing.
+#[tauri::command]
+pub async fn pick_image_files() -> Value {
+    let picked = tauri::async_runtime::spawn_blocking(|| {
+        rfd::FileDialog::new()
+            .set_title("Select Image(s) / انتخاب عکس")
+            .add_filter("Image Files", IMAGE_EXTENSIONS)
+            .add_filter("All Files", &["*"])
+            .pick_files()
+    })
+    .await;
+    match picked {
+        Ok(Some(paths)) if !paths.is_empty() => {
+            let list: Vec<String> = paths
+                .into_iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect();
+            json!({
+                "canceled": false,
+                "paths": list,
+            })
+        }
+        _ => json!({ "canceled": true, "paths": [] }),
+    }
+}
+
+/// Probes a still image file with ffprobe.
+#[tauri::command]
+pub async fn probe_image(state: State<'_, AppState>, file_path: String) -> Result<Value, String> {
+    let Some(tools) = state.paths.tools_dir.clone() else {
+        return Ok(json!({ "ok": false, "error": "ابزارهای پردازش پیدا نشدند." }));
+    };
+    let log_path = state.paths.log_path.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || probe_image_core(&tools, &file_path))
+        .await
+        .unwrap_or_else(|_| {
+            Err(upscale_core::CoreError::new(
+                "PROBE_FAILED",
+                "image probe task failed",
+            ))
+        });
+    match res {
+        Ok(info) => {
+            let info_value = serde_json::to_value(&info).unwrap_or(Value::Null);
+            Ok(json!({ "ok": true, "info": info_value }))
+        }
+        Err(err) => {
+            let code = err.code;
+            log_event(
+                &log_path,
+                "probe:image-error",
+                &json!({
+                    "code": code,
+                    "detail": truncate_chars(&err.detail, 400),
+                }),
+            );
+            Ok(json!({ "ok": false, "error": probe_message(code), "code": code }))
+        }
     }
 }
 

@@ -28,11 +28,16 @@
 
   const el = {
     appVersion: $('appVersion'),
+    mediaTabGroup: $('mediaTabGroup'),
     langGroup: $('langGroup'),
     footerPlatform: $('footerPlatform'),
     dropCard: $('dropCard'),
     dropEmpty: $('dropEmpty'),
+    dropTitle: $('dropTitle'),
+    dropSub: $('dropSub'),
+    dropFormats: $('dropFormats'),
     fileLoading: $('fileLoading'),
+    fileLoadingText: $('fileLoadingText'),
     fileView: $('fileView'),
     thumb: $('thumb'),
     thumbRes: $('thumbRes'),
@@ -54,11 +59,17 @@
     queueClearBtn: $('queueClearBtn'),
     queueList: $('queueList'),
     compareBtn: $('compareBtn'),
+    step1Title: $('step1Title'),
+    step2Title: $('step2Title'),
     resGroup: $('resGroup'),
+    imgScaleGroup: $('imgScaleGroup'),
     qualityGroup: $('qualityGroup'),
+    imgFormatGroup: $('imgFormatGroup'),
     codecGroup: $('codecGroup'),
     preserveStreamsToggle: $('preserveStreamsToggle'),
     modeGroup: $('modeGroup'),
+    modeSmartDesc: $('modeSmartDesc'),
+    modeAiDesc: $('modeAiDesc'),
     hwGpuPill: $('hwGpuPill'),
     hwGpuText: $('hwGpuText'),
     hwEncodeWrap: $('hwEncodeWrap'),
@@ -96,6 +107,7 @@
     doneName: $('doneName'),
     resultChips: $('resultChips'),
     playBtn: $('playBtn'),
+    playBtnText: $('playBtnText'),
     folderBtn: $('folderBtn'),
     againBtn: $('againBtn'),
     errorText: $('errorText'),
@@ -108,13 +120,20 @@
     cmpAfter: $('cmpAfter'),
     cmpDivider: $('cmpDivider'),
     compareSub: $('compareSub'),
+    cmpSeekWrap: $('cmpSeekWrap'),
     cmpTimeSlider: $('cmpTimeSlider'),
     cmpTimeReadout: $('cmpTimeReadout'),
     cmpZoomGroup: $('cmpZoomGroup'),
     toastWrap: $('toastWrap'),
   };
 
+  const IMAGE_EXT_RE = /\.(png|jpe?g|webp|bmp|tiff?|avif)$/i;
+  const VIDEO_FORMATS_LABEL = 'MP4 · MOV · MKV · AVI · WebM · M4V · TS';
+  const IMAGE_FORMATS_LABEL = 'PNG · JPG · JPEG · WebP · BMP · TIFF · AVIF';
+
   const state = {
+    mediaTab: 'video', // 'video' | 'image'
+    tabCache: { video: null, image: null },
     settings: {
       targetHeight: 1080,
       mode: 'fast',
@@ -125,8 +144,10 @@
       preserveStreams: true,
       language: 'fa',
       hwEncode: true,
+      imageScale: 2,
+      imageFormat: 'png',
     },
-    appInfo: { version: '1.2.0', hasTools: true, aiAvailable: true },
+    appInfo: { version: '1.3.0', hasTools: true, aiAvailable: true },
     hardware: null,
     aiModels: [{ id: 'realesr-animevideov3', label: 'Real-ESRGAN Fast (×2)', scale: 2, builtin: true }],
     info: null,
@@ -275,6 +296,121 @@
     return { width: evenRound((outH * effW) / effH), height: outH };
   }
 
+  function isImageTab() {
+    return state.mediaTab === 'image';
+  }
+
+  function isImageFilePath(p) {
+    return IMAGE_EXT_RE.test(String(p || '').trim());
+  }
+
+  function imageFormatLabel(fmt) {
+    if (fmt === 'jpg' || fmt === 'jpeg') return 'JPG';
+    if (fmt === 'webp') return 'WebP';
+    return 'PNG';
+  }
+
+  function computeImgOutDims(info, scale) {
+    if (!info) return null;
+    const w = Number(info.displayWidth || info.width) || 0;
+    const h = Number(info.displayHeight || info.height) || 0;
+    const s = Number(scale) === 4 ? 4 : 2;
+    if (!w || !h) return null;
+    return { width: w * s, height: h * s };
+  }
+
+  function applyMediaTabUI() {
+    const img = isImageTab();
+    document.body.classList.toggle('tab-image', img);
+    if (el.mediaTabGroup) {
+      el.mediaTabGroup.querySelectorAll('.media-tab').forEach((b) => {
+        const active = b.dataset.tab === state.mediaTab;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+    }
+    document.querySelectorAll('.video-only').forEach((node) => node.classList.toggle('hidden', img));
+    document.querySelectorAll('.image-only').forEach((node) => node.classList.toggle('hidden', !img));
+
+    if (el.dropTitle) el.dropTitle.textContent = img ? t('dropTitleImage') : t('dropTitle');
+    if (el.dropSub) el.dropSub.textContent = img ? t('dropSubImage') : t('dropSub');
+    if (el.dropFormats) el.dropFormats.textContent = img ? IMAGE_FORMATS_LABEL : VIDEO_FORMATS_LABEL;
+    if (el.pickBtn) el.pickBtn.textContent = img ? t('pickBtnImage') : t('pickBtn');
+    if (el.fileLoadingText) el.fileLoadingText.textContent = img ? t('readingImage') : t('readingVideo');
+    if (el.changeBtn) el.changeBtn.textContent = img ? t('changeBtnImage') : t('changeBtn');
+    if (el.queueHint) el.queueHint.textContent = img ? t('queueHintSingleImage') : t('queueHintSingle');
+    if (el.step1Title) el.step1Title.textContent = img ? t('stepImgScale') : t('stepRes');
+    if (el.step2Title) el.step2Title.textContent = img ? t('stepImgFormat') : t('stepQuality');
+    if (el.playBtnText) el.playBtnText.textContent = img ? t('playBtnImage') : t('playBtn');
+    if (el.againBtn) el.againBtn.textContent = img ? t('againBtnImage') : t('againBtn');
+    if (el.modeSmartDesc) el.modeSmartDesc.textContent = img ? t('modeSmartDescImage') : t('modeSmartDesc');
+    if (el.modeAiDesc) el.modeAiDesc.textContent = img ? t('modeAiDescImage') : t('modeAiDesc');
+    if (el.cmpSeekWrap) el.cmpSeekWrap.classList.toggle('hidden', img);
+  }
+
+  function setMediaTab(tab) {
+    const next = tab === 'image' ? 'image' : 'video';
+    if (next === state.mediaTab || state.status === 'busy') return;
+    resetCompare();
+    // Save current tab's workspace so switching back restores loaded files & results
+    state.tabCache[state.mediaTab] = {
+      info: state.info,
+      queue: state.queue,
+      result: state.result,
+      error: state.error,
+      status: state.status,
+      trim: { ...state.trim },
+      thumbSrc: el.thumb ? (el.thumb.getAttribute('src') || '') : '',
+    };
+    state.mediaTab = next;
+    const cached = state.tabCache[next];
+    if (cached) {
+      state.info = cached.info;
+      state.queue = cached.queue || [];
+      state.result = cached.result;
+      state.error = cached.error;
+      state.status = cached.status || 'idle';
+      state.trim = cached.trim || { startText: '', endText: '', startSec: null, endSec: null, valid: true };
+      if (el.thumb) {
+        if (cached.thumbSrc) el.thumb.src = cached.thumbSrc;
+        else el.thumb.removeAttribute('src');
+      }
+    } else {
+      state.info = null;
+      state.queue = [];
+      state.result = null;
+      state.error = null;
+      state.status = 'idle';
+      resetTrim();
+      if (el.thumb) el.thumb.removeAttribute('src');
+    }
+    state.queueRunning = false;
+    state.queueIndex = -1;
+    hideNotice();
+    applyMediaTabUI();
+    applySettingsToUI();
+    renderFile();
+    renderQueue();
+    if (state.status === 'done' && state.result) {
+      if (el.doneTitle) {
+        el.doneTitle.textContent = state.queue.length > 1
+          ? t('doneQueueTitle', fmtNum(state.queue.filter((x) => x.status === 'done').length), fmtNum(state.queue.length))
+          : (isImageTab() ? t('doneTitleImage') : t('doneTitle'));
+      }
+      el.doneName.textContent = baseName(state.result.outputPath);
+      el.doneName.title = state.result.outputPath || '';
+      renderResultChips(state.result);
+      showPanel('done');
+    } else if (state.status === 'error' && state.error) {
+      el.errorText.textContent = state.error.error || t('errUnexpected');
+      showPanel('error');
+    } else {
+      showPanel('idle');
+    }
+    updateResLabels();
+    updateSummary();
+  }
+
   /* ------------------------------------------------------------------ */
   /* Language (FA / EN)                                                 */
   /* ------------------------------------------------------------------ */
@@ -299,7 +435,8 @@
         b.setAttribute('aria-checked', active ? 'true' : 'false');
       });
     }
-    el.appVersion.textContent = fmtNum(state.appInfo.version || '1.1.0');
+    el.appVersion.textContent = fmtNum(state.appInfo.version || '1.3.0');
+    applyMediaTabUI();
     updateFooterPlatform();
     renderHardwareBar();
     updateResLabels();
@@ -473,8 +610,8 @@
 
   function updateTrimUI() {
     if (!el.trimStatus || !el.trimBar) return;
-    // Trim applies to single-file mode; hide when running a multi-file batch queue
-    el.trimBar.classList.toggle('hidden', state.queue.length > 1);
+    // Trim applies to single-file video mode only
+    el.trimBar.classList.toggle('hidden', isImageTab() || state.queue.length > 1);
     el.trimStatus.classList.remove('error');
     if (!state.trim.valid) {
       el.trimStatus.classList.add('error');
@@ -516,7 +653,9 @@
     el.queueList.innerHTML = state.queue
       .map((item, idx) => {
         const meta = item.info
-          ? `${fmtNum(item.info.displayWidth || item.info.width)}×${fmtNum(item.info.displayHeight || item.info.height)} · ${clock(item.info.durationSec)}`
+          ? (isImageTab()
+            ? `${fmtNum(item.info.displayWidth || item.info.width)}×${fmtNum(item.info.displayHeight || item.info.height)} · ${item.info.format || 'IMG'}`
+            : `${fmtNum(item.info.displayWidth || item.info.width)}×${fmtNum(item.info.displayHeight || item.info.height)} · ${clock(item.info.durationSec)}`)
           : '';
         const canRemove = state.status !== 'busy';
         const actions =
@@ -584,6 +723,20 @@
     }
     if (el.preserveStreamsToggle) {
       el.preserveStreamsToggle.checked = s.preserveStreams !== false;
+    }
+    if (el.imgScaleGroup) {
+      el.imgScaleGroup.querySelectorAll('.seg-btn').forEach((b) => {
+        const active = Number(b.dataset.value) === (Number(s.imageScale) === 4 ? 4 : 2);
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-checked', active ? 'true' : 'false');
+      });
+    }
+    if (el.imgFormatGroup) {
+      el.imgFormatGroup.querySelectorAll('.seg-btn').forEach((b) => {
+        const active = b.dataset.value === (s.imageFormat || 'png');
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-checked', active ? 'true' : 'false');
+      });
     }
     if (el.aiModelSelect && s.aiModel) {
       el.aiModelSelect.value = s.aiModel;
@@ -791,28 +944,59 @@
   function updateResLabels() {
     el.resGroup.querySelectorAll('.seg-sub').forEach((sub) => {
       const targetH = Number(sub.dataset.sub);
-      const dims = computeOutDims(state.info, targetH);
+      const dims = !isImageTab() ? computeOutDims(state.info, targetH) : null;
       if (dims) {
         sub.innerHTML = `<bdi>${fmtNum(dims.width)}×${fmtNum(dims.height)}</bdi>`;
       } else {
         sub.textContent = RES_LABELS[targetH] || '';
       }
     });
+    if (el.imgScaleGroup) {
+      el.imgScaleGroup.querySelectorAll('.seg-sub').forEach((sub) => {
+        const scale = Number(sub.dataset.imgSub) === 4 ? 4 : 2;
+        const dims = isImageTab() ? computeImgOutDims(state.info, scale) : null;
+        if (dims) {
+          sub.innerHTML = `<bdi>${fmtNum(dims.width)}×${fmtNum(dims.height)}</bdi>`;
+        } else {
+          sub.textContent = scale === 4 ? t('imgScale4Sub') : t('imgScale2Sub');
+        }
+      });
+    }
   }
 
   function updateSummary() {
     const s = state.settings;
     const info = state.info;
+    const img = isImageTab();
     if (!info) {
       el.summaryTitle.textContent = t('summaryIdleTitle');
-      el.summarySub.textContent = t('summaryIdleSub');
+      el.summarySub.textContent = img ? t('summaryIdleSubImage') : t('summaryIdleSub');
       if (el.startBtnText) el.startBtnText.textContent = t('startBtn');
       el.startBtn.disabled = true;
       return;
     }
+    const mLabel = modeLabel(s.mode);
+    const isBatch = state.queue.length > 1;
+    const srcHtml = `<bdi>${fmtNum(info.displayWidth || info.width)}×${fmtNum(info.displayHeight || info.height)}</bdi>`;
+
+    if (img) {
+      const dims = computeImgOutDims(info, s.imageScale);
+      const dimsHtml = dims ? `<bdi>${fmtNum(dims.width)}×${fmtNum(dims.height)}</bdi>` : '';
+      const fmtLabel = imageFormatLabel(s.imageFormat);
+      el.targetNote.innerHTML = `${escapeHtml(t('targetOutputPrefix'))} ${dimsHtml} · ${escapeHtml(mLabel)} · <bdi>${escapeHtml(fmtLabel)}</bdi>`;
+      el.summaryTitle.textContent = isBatch
+        ? t('summaryReadyQueueImageTitle', fmtNum(state.queue.length))
+        : t('summaryReadyTitle');
+      el.summarySub.innerHTML = t('summaryFromToImage', srcHtml, dimsHtml, escapeHtml(mLabel), escapeHtml(fmtLabel));
+      if (el.startBtnText) {
+        el.startBtnText.textContent = isBatch ? t('startQueueImageBtn', fmtNum(state.queue.length)) : t('startBtn');
+      }
+      el.startBtn.disabled = state.status === 'busy';
+      return;
+    }
+
     const dims = computeOutDims(info, s.targetHeight);
     const dimsHtml = dims ? `<bdi>${fmtNum(dims.width)}×${fmtNum(dims.height)}</bdi>` : '';
-    const mLabel = modeLabel(s.mode);
     const qLabel = qualityLabel(s.quality);
     const srcPixels = (Number(info.displayWidth) || Number(info.width) || 0) * (Number(info.displayHeight) || Number(info.height) || 0);
     const downscale = dims && srcPixels > 0 && dims.width * dims.height < srcPixels;
@@ -820,11 +1004,9 @@
     const targetLine = `${escapeHtml(t('targetOutputPrefix'))} ${dimsHtml} · ${escapeHtml(mLabel)} · ${escapeHtml(t('targetQualityPrefix'))} ${escapeHtml(qLabel)}${warnHtml}`;
     el.targetNote.innerHTML = targetLine;
 
-    const isBatch = state.queue.length > 1;
     el.summaryTitle.textContent = isBatch
       ? t('summaryReadyQueueTitle', fmtNum(state.queue.length))
       : t('summaryReadyTitle');
-    const srcHtml = `<bdi>${fmtNum(info.displayWidth || info.width)}×${fmtNum(info.displayHeight || info.height)}</bdi>`;
     el.summarySub.innerHTML = t('summaryFromTo', srcHtml, dimsHtml, escapeHtml(mLabel), escapeHtml(qLabel));
     if (el.startBtnText) {
       el.startBtnText.textContent = isBatch ? t('startQueueBtn', fmtNum(state.queue.length)) : t('startBtn');
@@ -844,19 +1026,24 @@
     el.fileName.textContent = info.name || '';
     el.fileName.title = info.path || '';
     el.thumbRes.textContent = `${info.displayWidth || info.width}×${info.displayHeight || info.height}`;
-    if (el.trimEnd && !el.trimEnd.value) {
-      el.trimEnd.placeholder = clockAscii(info.durationSec);
-    }
 
     const chips = [];
     chips.push(`<span class="chip"><bdi>${fmtNum(info.displayWidth || info.width)}×${fmtNum(info.displayHeight || info.height)}</bdi></span>`);
-    chips.push(`<span class="chip">${t('chipDuration', clock(info.durationSec))}</span>`);
-    if (info.fpsText) chips.push(`<span class="chip">${t('chipFps', fmtNum(info.fpsText))}</span>`);
-    chips.push(`<span class="chip">${escapeHtml(formatBytes(info.sizeBytes))}</span>`);
-    if (info.hasAudio) {
-      chips.push(`<span class="chip">${t('chipAudio', escapeHtml(String(info.audioCodec || 'AAC').toUpperCase()))}</span>`);
+    if (isImageTab()) {
+      if (info.format) chips.push(`<span class="chip">${t('chipFormat', escapeHtml(info.format))}</span>`);
+      chips.push(`<span class="chip">${escapeHtml(formatBytes(info.sizeBytes))}</span>`);
     } else {
-      chips.push(`<span class="chip">${escapeHtml(t('chipNoAudio'))}</span>`);
+      if (el.trimEnd && !el.trimEnd.value) {
+        el.trimEnd.placeholder = clockAscii(info.durationSec);
+      }
+      chips.push(`<span class="chip">${t('chipDuration', clock(info.durationSec))}</span>`);
+      if (info.fpsText) chips.push(`<span class="chip">${t('chipFps', fmtNum(info.fpsText))}</span>`);
+      chips.push(`<span class="chip">${escapeHtml(formatBytes(info.sizeBytes))}</span>`);
+      if (info.hasAudio) {
+        chips.push(`<span class="chip">${t('chipAudio', escapeHtml(String(info.audioCodec || 'AAC').toUpperCase()))}</span>`);
+      } else {
+        chips.push(`<span class="chip">${escapeHtml(t('chipNoAudio'))}</span>`);
+      }
     }
     el.fileChips.innerHTML = chips.join('');
     updateTrimUI();
@@ -864,7 +1051,8 @@
 
   async function loadThumbnail(info) {
     el.thumb.removeAttribute('src');
-    const res = await window.ups.thumbnail(info.path, pickPreviewTime(info.durationSec));
+    const previewTime = isImageTab() ? 0 : pickPreviewTime(info.durationSec);
+    const res = await window.ups.thumbnail(info.path, previewTime);
     if (!state.info || state.info.path !== info.path) return;
     if (res && res.ok && res.dataUrl) el.thumb.src = res.dataUrl;
   }
@@ -884,6 +1072,13 @@
 
   let selectSeq = 0;
 
+  async function probeCurrentMedia(filePath) {
+    if (isImageTab() && typeof window.ups.probeImage === 'function') {
+      return window.ups.probeImage(filePath);
+    }
+    return window.ups.probe(filePath);
+  }
+
   async function selectPath(filePath) {
     if (!filePath) return;
     if (state.status === 'busy') {
@@ -895,11 +1090,11 @@
     el.dropEmpty.classList.add('hidden');
     el.fileView.classList.add('hidden');
     el.fileLoading.classList.remove('hidden');
-    const res = await window.ups.probe(filePath);
+    const res = await probeCurrentMedia(filePath);
     if (seq !== selectSeq) return;
     if (!res || !res.ok) {
       resetFileLoading();
-      toast((res && res.error) || t('toastProbeFailed'), 'error', 5000);
+      toast((res && res.error) || (isImageTab() ? t('toastProbeImageFailed') : t('toastProbeFailed')), 'error', 5000);
       return;
     }
     state.info = res.info;
@@ -940,14 +1135,14 @@
     let added = 0;
     for (const p of clean) {
       if (state.queue.some((item) => item.path === p)) continue;
-      const res = await window.ups.probe(p);
+      const res = await probeCurrentMedia(p);
       if (res && res.ok && res.info) {
         state.queue.push({ path: res.info.path, info: res.info, status: 'queued', result: null, error: null });
         added += 1;
       }
     }
     if (!state.queue.length) {
-      toast(t('toastProbeFailed'), 'error', 5000);
+      toast(isImageTab() ? t('toastProbeImageFailed') : t('toastProbeFailed'), 'error', 5000);
       return;
     }
     state.info = state.queue[0].info;
@@ -963,12 +1158,19 @@
     renderQueue();
     loadThumbnail(state.info);
     if (added > 0 && state.queue.length > 1) {
-      toast(t('toastAddedQueue', fmtNum(added)), 'info');
+      toast(isImageTab() ? t('toastAddedQueueImage', fmtNum(added)) : t('toastAddedQueue', fmtNum(added)), 'info');
     }
   }
 
   async function pickFile(appendToQueue = false) {
     if (state.status === 'busy') return;
+    if (isImageTab() && typeof window.ups.pickImageFiles === 'function') {
+      const res = await window.ups.pickImageFiles();
+      if (res && !res.canceled && Array.isArray(res.paths) && res.paths.length) {
+        await addPathsToQueue(res.paths, !appendToQueue);
+      }
+      return;
+    }
     if (typeof window.ups.pickFiles === 'function') {
       const res = await window.ups.pickFiles();
       if (res && !res.canceled && Array.isArray(res.paths) && res.paths.length) {
@@ -1014,6 +1216,13 @@
 
   function stageLabelsFor(p) {
     const stage = p.stage || 'encode';
+    const img = p.mediaType === 'image' || isImageTab();
+    if (img) {
+      if (stage === 'ai') {
+        return { title: t('stageImageAiTitle'), sub: t('stageImageAiSub') };
+      }
+      return { title: t('stageImageEncodeTitle'), sub: t('stageImageEncodeSub') };
+    }
     if (stage === 'ai') {
       const active = Number(p.activeFramePercent) || 0;
       return active > 0
@@ -1034,10 +1243,13 @@
     const stage = p.stage || 'encode';
     const parts = [];
     if (state.queueRunning && state.queue.length > 1) {
-      parts.push(`<b>${escapeHtml(t('queueProgress', fmtNum(state.queueIndex + 1), fmtNum(state.queue.length)))}</b>`);
+      const qLabel = isImageTab()
+        ? t('queueProgressImage', fmtNum(state.queueIndex + 1), fmtNum(state.queue.length))
+        : t('queueProgress', fmtNum(state.queueIndex + 1), fmtNum(state.queue.length));
+      parts.push(`<b>${escapeHtml(qLabel)}</b>`);
     }
     if (stage === 'ai') {
-      if (p.framesTotal) {
+      if (p.framesTotal && !isImageTab()) {
         parts.push(t('statFrame', fmtNum(p.framesDone || 0), fmtNum(p.framesTotal)));
       }
       const active = Number(p.activeFramePercent) || 0;
@@ -1076,8 +1288,9 @@
     state.startedAt = Date.now();
     state.progress = {
       percent: 0,
-      stage: state.settings.mode === 'ai' ? 'extract' : 'encode',
+      stage: state.settings.mode === 'ai' ? (isImageTab() ? 'ai' : 'extract') : 'encode',
       mode: state.settings.mode,
+      mediaType: isImageTab() ? 'image' : 'video',
       speed: null,
       etaSeconds: null,
     };
@@ -1110,6 +1323,17 @@
   }
 
   function buildStartPayload(inputPath, allowTrim) {
+    if (isImageTab()) {
+      return {
+        inputPath,
+        mediaType: 'image',
+        mode: state.settings.mode,
+        imageScale: Number(state.settings.imageScale) === 4 ? 4 : 2,
+        imageFormat: state.settings.imageFormat || 'png',
+        aiResource: state.settings.aiResource,
+        aiModel: state.settings.aiModel || 'realesr-animevideov3',
+      };
+    }
     const payload = {
       inputPath,
       targetHeight: state.settings.targetHeight,
@@ -1274,7 +1498,7 @@
       state.status = 'done';
       state.result = result;
       state.error = null;
-      if (el.doneTitle) el.doneTitle.textContent = t('doneTitle');
+      if (el.doneTitle) el.doneTitle.textContent = isImageTab() ? t('doneTitleImage') : t('doneTitle');
       el.doneName.textContent = baseName(result.outputPath);
       el.doneName.title = result.outputPath;
       const devices = result.aiStats && result.aiStats.gpuDevices;
@@ -1319,7 +1543,8 @@
     );
     if (result.encoderUsed) {
       const encLabel = ENCODER_LABELS[result.encoderUsed] || result.encoderUsed;
-      chips.push(`<span class="chip">${t('chipEncoder', escapeHtml(encLabel))}</span>`);
+      const isImg = result.mediaType === 'image' || isImageTab();
+      chips.push(`<span class="chip">${isImg ? t('chipFormat', escapeHtml(encLabel)) : t('chipEncoder', escapeHtml(encLabel))}</span>`);
     }
     if (result.fallback) chips.push(`<span class="chip">${escapeHtml(t('chipFallback'))}</span>`);
     el.resultChips.innerHTML = chips.join('');
@@ -1373,13 +1598,17 @@
     el.cmpLoading.classList.remove('hidden');
     el.cmpError.classList.add('hidden');
     el.compareSub.textContent = t('compareLoading');
+    const img = isImageTab() || result.mediaType === 'image';
+    if (el.cmpSeekWrap) el.cmpSeekWrap.classList.toggle('hidden', img);
     const payload = {
       inputPath: state.info.path,
       outputPath,
       targetHeight: result.targetHeight || state.settings.targetHeight,
-      info: state.info,
+      info: img ? null : state.info,
     };
-    if (typeof seekSec === 'number' && Number.isFinite(seekSec) && seekSec >= 0) {
+    if (img) {
+      payload.mediaType = 'image';
+    } else if (typeof seekSec === 'number' && Number.isFinite(seekSec) && seekSec >= 0) {
       payload.timeSec = seekSec;
     }
     let res;
@@ -1405,6 +1634,13 @@
     el.cmpLoading.classList.add('hidden');
     el.cmpError.classList.add('hidden');
     state.compare.loaded = true;
+    const outputLabel = result.mode === 'ai'
+      ? t('compareOutAi')
+      : (result.fallback ? t('compareOutFallback') : t('compareOutFast'));
+    if (img) {
+      el.compareSub.textContent = t('compareSubImage', outputLabel);
+      return;
+    }
     const dur = Number(res.durationSec) || Number(state.info.durationSec) || 0;
     const tSec = Number(res.timeSec) || 0;
     state.compare.timeSec = tSec;
@@ -1416,9 +1652,6 @@
     if (el.cmpTimeReadout) {
       el.cmpTimeReadout.textContent = clockAscii(tSec);
     }
-    const outputLabel = result.mode === 'ai'
-      ? t('compareOutAi')
-      : (result.fallback ? t('compareOutFallback') : t('compareOutFast'));
     el.compareSub.textContent = t('compareSubLine', fmtNum(Math.round(tSec)), outputLabel);
   }
 
@@ -1502,6 +1735,15 @@
   /* ------------------------------------------------------------------ */
 
   function bindEvents() {
+    if (el.mediaTabGroup) {
+      el.mediaTabGroup.addEventListener('click', (e) => {
+        const btn = e.target.closest('.media-tab');
+        if (btn && btn.dataset.tab) {
+          setMediaTab(btn.dataset.tab);
+        }
+      });
+    }
+
     if (el.langGroup) {
       el.langGroup.addEventListener('click', (e) => {
         const btn = e.target.closest('.lang-btn');
@@ -1590,10 +1832,22 @@
       const btn = e.target.closest('.seg-btn');
       if (btn) updateSetting({ targetHeight: Number(btn.dataset.value) });
     });
+    if (el.imgScaleGroup) {
+      el.imgScaleGroup.addEventListener('click', (e) => {
+        const btn = e.target.closest('.seg-btn');
+        if (btn) updateSetting({ imageScale: Number(btn.dataset.value) });
+      });
+    }
     el.qualityGroup.addEventListener('click', (e) => {
       const btn = e.target.closest('.seg-btn');
       if (btn) updateSetting({ quality: btn.dataset.value });
     });
+    if (el.imgFormatGroup) {
+      el.imgFormatGroup.addEventListener('click', (e) => {
+        const btn = e.target.closest('.seg-btn');
+        if (btn) updateSetting({ imageFormat: btn.dataset.value });
+      });
+    }
     if (el.codecGroup) {
       el.codecGroup.addEventListener('click', (e) => {
         const btn = e.target.closest('.seg-btn');
@@ -1691,6 +1945,13 @@
             toast(t('toastNoPath'), 'error');
             return;
           }
+          // Auto-switch to the matching tab if dropped files are clearly images or videos
+          const firstIsImage = isImageFilePath(paths[0]);
+          if (firstIsImage && !isImageTab()) {
+            setMediaTab('image');
+          } else if (!firstIsImage && isImageTab()) {
+            setMediaTab('video');
+          }
           if (paths.length === 1 && state.queue.length <= 1) {
             await selectPath(paths[0]);
           } else {
@@ -1754,7 +2015,9 @@
     window.upsTest = { enabled: true };
     window.__upsSelectFile = selectPath;
     window.__upsAddPaths = (paths, replace = false) => addPathsToQueue(paths, replace);
+    window.__upsSetTab = setMediaTab;
     window.__upsState = () => ({
+      mediaTab: state.mediaTab,
       status: state.status,
       language: state.settings.language,
       hwEncode: state.settings.hwEncode,

@@ -29,16 +29,29 @@
 - [x] **Standalone Rust CLI (`upscalestudio-cli`)** — zero-GUI command-line binary over `upscale-core` with `--mode`, `--res`, `--codec`, `--trim`, `--model`, `--hardware`, `--list-models`, and `--json`
 - [x] **GitHub Actions CI/CD & macOS Apple Silicon Workflow** — automated formatting, clippy, unit tests, and cross-platform Linux / Windows / macOS (`aarch64-apple-darwin`) build workflows
 
+### v1.3.0 — Photo Upscaling Tab, Smart CPU/iGPU Mode & One-Click Model Installer
+- [x] **Video | Photo Tab Switcher** — dedicated **Photo** tab (`PNG / JPG / WebP / BMP / TIFF / AVIF`) alongside **Video** with per-tab session preservation and automatic tab switching on Drag & Drop
+- [x] **Still-Image Upscaling Engine (`2×` / `4×`, `PNG` / `JPG` / `WebP`)** — full-chroma Fast & Smart spatial enhancement modes + Real-ESRGAN AI + batch queue + direct Before/After comparison (`1× / 2× / 4×` zoom) + CLI support (`--scale`, `--format`)
+- [x] **Smart Detail Middle Mode (`smart`)** — CPU/iGPU-friendly mode (7-frame temporal denoising for video, full-chroma spatial denoising for photos)
+- [x] **Built-in AI Model Guide & One-Click Offline Installer** — browse curated NCNN models and download both `.bin` + `.param` straight into the local `models/` directory
+
+## Planned
+
+### v2.0 — Android App (Offline Mobile Upscaler)
+- [ ] **Android ARM64 App (`Vulkan NCNN`)** — offline photo & short-clip AI upscaling on Android devices with native Gallery picker, MediaStore export, and Foreground Service progress notification
+
 ---
 
 <div dir="rtl">
 
 ## نقشه راه (فارسی)
 
-تمام قابلیت‌های تعریف‌شده در نقشه راه تا نسخه **`v1.2.0`** با حفظ هویت اصلی **UpscaleStudio** (سریع، سبک، **۱۰۰٪ آفلاین** و نوشته‌شده با **Rust**) پیاده‌سازی شدند:
+قابلیت‌های تکمیل‌شده تا نسخه **`v1.3.0`** با حفظ هویت اصلی **UpscaleStudio** (سریع، سبک، **۱۰۰٪ آفلاین** و نوشته‌شده با **Rust**):
 
 - **v1.0.1:** هسته Rust + پوسته Tauri 2، حالت سریع فیلتری + هوش مصنوعی Real-ESRGAN، پروفایل‌های مصرف منابع و مقایسه قبل/بعد.
 - **v1.1.0:** رابط کاربری دوزبانه (`FA / EN`)، تشخیص سخت‌افزار قبل از شروع، کدگذاری سخت‌افزاری (`NVENC / QSV / AMF / VAAPI`)، برش زمانی (`Trim`) و صف پردازش دسته‌ای (`Batch Queue`).
-- **v1.2.0:** استریم جریانی فریم‌های AI برای حذف I/O سنگین دیسک، مقایسه ۲.۰ (انتخاب ثانیه فریم + زوم ۲×/۴×)، کدک‌های `H.265 / AV1` + حفظ زیرنویس/فصل‌ها، مدیریت ماژولار مدل‌های آفلاین AI، ابزار خط فرمان مستقل `upscalestudio-cli` و پایپ‌لاین GitHub Actions (لینوکس، ویندوز و macOS Apple Silicon).
+- **v1.2.0:** استریم جریانی فریم‌های AI برای حذف I/O سنگین دیسک، مقایسه ۲.۰ (انتخاب ثانیه فریم + زوم ۲×/۴×)، کدک‌های `H.265 / AV1` + حفظ زیرنویس/فصل‌ها، مدیریت ماژولار مدل‌های آفلاین AI، ابزار خط فرمان مستقل `upscalestudio-cli` و پایپ‌لاین GitHub Actions.
+- **v1.3.0:** **تب جداگانه ویدیو و عکس (`ویدیو | عکس`)** با بزرگ‌نمایی ۲×/۴× و خروجی `PNG/JPG/WebP`، حالت میانی هوشمند (`Smart`) مخصوص سیستم‌های CPU/iGPU، دانلود یک‌کلیک مدل‌های AI داخل برنامه و پشتیبانی عکس در CLI.
+- **در صف توسعه (v2.0):** **نسخه اندروید (ARM64 + Vulkan NCNN)** برای ارتقای آفلاین عکس و کلیپ‌های کوتاه روی گوشی.
 
 </div>

@@ -131,6 +131,30 @@ const FILES = {
     frameCountEstimate: 72,
     container: 'mov,mp4,m4a,3gp,3g2,mj2',
   },
+  photo1: {
+    path: '/photos/Old Portrait.jpg',
+    name: 'Old Portrait.jpg',
+    sizeBytes: 340 * 1024,
+    width: 640,
+    height: 480,
+    displayWidth: 640,
+    displayHeight: 480,
+    format: 'JPEG',
+    pixFmt: 'yuvj420p',
+    mediaType: 'image',
+  },
+  photo2: {
+    path: '/photos/Product Shot.png',
+    name: 'Product Shot.png',
+    sizeBytes: 512 * 1024,
+    width: 800,
+    height: 600,
+    displayWidth: 800,
+    displayHeight: 600,
+    format: 'PNG',
+    pixFmt: 'rgb24',
+    mediaType: 'image',
+  },
 };
 
 const MIME = {
@@ -186,6 +210,8 @@ function mockInitScript(opts) {
         preserveStreams: true,
         language: 'fa',
         hwEncode: true,
+        imageScale: 2,
+        imageFormat: 'png',
       }, cfg.settings || {}),
       aiModels: cfg.aiModels || [
         { id: 'realesr-animevideov3', label: 'Real-ESRGAN Fast (×2)', scale: 2, builtin: true },
@@ -238,7 +264,7 @@ function mockInitScript(opts) {
       m.invocations.push({ cmd, args: args || {} });
       switch (cmd) {
         case 'get_app_info':
-          return { version: '1.2.0', platform: 'linux', hasTools: true, aiAvailable: true, e2e: m.e2e };
+          return { version: '1.3.0', platform: 'linux', hasTools: true, aiAvailable: true, e2e: m.e2e };
         case 'detect_hardware':
           return Object.assign({}, m.hardware);
         case 'list_ai_models':
@@ -265,10 +291,12 @@ function mockInitScript(opts) {
         case 'pick_file':
           return cfg.pickPath ? { canceled: false, path: cfg.pickPath } : { canceled: true };
         case 'pick_files':
+        case 'pick_image_files':
           return cfg.pickPaths
             ? { canceled: false, paths: cfg.pickPaths }
             : (cfg.pickPath ? { canceled: false, paths: [cfg.pickPath] } : { canceled: true, paths: [] });
-        case 'probe_video': {
+        case 'probe_video':
+        case 'probe_image': {
           const info = filesByPath[args && args.filePath];
           if (!info) return { ok: false, error: 'فایل انتخاب‌شده پیدا نشد یا قابل دسترسی نیست.', code: 'NOT_FOUND' };
           return { ok: true, info: Object.assign({}, info) };
@@ -512,6 +540,8 @@ async function testMainFlow(browser, baseUrl) {
       preserveStreams: true,
       language: 'fa',
       hwEncode: true,
+      imageScale: 2,
+      imageFormat: 'png',
     });
     record('ذخیرهٔ تنظیمات: save_settings با مقادیر 1080p / ai / auto / balanced فراخوانی شد', true, JSON.stringify(saved));
 
@@ -840,6 +870,8 @@ async function testSettingsPersistence(browser, baseUrl) {
     preserveStreams: false,
     language: 'fa',
     hwEncode: false,
+    imageScale: 4,
+    imageFormat: 'webp',
   };
   const { context, page, errors } = await openPage(browser, baseUrl, { settings: saved });
   try {
@@ -984,6 +1016,76 @@ async function testV11Features(browser, baseUrl) {
     assert.strictEqual(await page.isVisible('#modelsModal'), false, 'model guide closed on Escape');
     assert.deepStrictEqual(errors, [], 'v1.1/v1.2 console errors: ' + errors.join(' | '));
     record('v1.2 حالت میانی Smart + دانلود مستقیم مدل در پوشه models + کدک H.265/AV1 + مقایسه ۲.۰', true);
+
+    // 7. v1.3 Video | Photo Tab Switcher + Image Upscaling Workflow
+    await page.click('#mediaTabGroup .media-tab[data-tab="image"]');
+    await page.waitForTimeout(150);
+    let imgS = await getState(page);
+    assert.strictEqual(imgS.mediaTab, 'image');
+    assert.strictEqual(await page.isVisible('#imgScaleGroup'), true, 'image scale group visible');
+    assert.strictEqual(await page.isVisible('#imgFormatGroup'), true, 'image format group visible');
+    assert.strictEqual(await page.isVisible('#resGroup'), false, 'video res group hidden on photo tab');
+    assert.strictEqual(await page.isVisible('#hwEncodeWrap'), false, 'video hw encode toggle hidden on photo tab');
+
+    // Drop two photos -> queue appears with dimensions & format
+    await page.evaluate((paths) => window.__mock.drop({ type: 'drop', paths }), [FILES.photo1.path, FILES.photo2.path]);
+    await waitState(page, (st) => st.mediaTab === 'image' && st.queueLength === 2, 5000, 'photo queue loaded');
+    await page.click('#imgScaleGroup .seg-btn[data-value="4"]');
+    await page.click('#imgFormatGroup .seg-btn[data-value="png"]');
+    await page.click('#modeGroup .mode-option[data-mode="ai"]');
+    await page.waitForTimeout(150);
+    const scaleSub4 = await page.textContent('#imgScaleGroup [data-img-sub="4"]');
+    assert.ok(scaleSub4.includes('۲۵۶۰×۱۹۲۰') || scaleSub4.includes('2560×1920'), 'live 4x image dims: ' + scaleSub4);
+    await page.evaluate(() => { document.getElementById('toastWrap').innerHTML = ''; });
+    await page.waitForTimeout(100);
+    await shot(page, '16-photo-tab-fa.png');
+
+    // English LTR screenshot of Photo tab
+    await page.click('#langGroup .lang-btn[data-lang="en"]');
+    await page.waitForTimeout(150);
+    await shot(page, '17-photo-tab-en.png');
+    await page.click('#langGroup .lang-btn[data-lang="fa"]');
+    await page.waitForTimeout(150);
+
+    // Start photo upscaling job and verify image payload + compare modal hides video seek slider
+    await page.evaluate(() => { window.__mock.startCalls = []; });
+    await page.click('#startBtn');
+    await waitState(page, (st) => st.status === 'busy' && st.queueStatuses[0] === 'running', 5000, 'photo 1 running');
+    const photoCall = await page.evaluate(() => window.__mock.startCalls[0]);
+    assert.strictEqual(photoCall.mediaType, 'image');
+    assert.strictEqual(photoCall.imageScale, 4);
+    assert.strictEqual(photoCall.imageFormat, 'png');
+    await page.evaluate(() => window.__mock.emit('job:done', {
+      jobId: 7, status: 'done', mediaType: 'image', outputPath: '/photos/Old Portrait_upscaled_4x.png',
+      outWidth: 2560, outHeight: 1920, sizeBytes: 4200000, elapsedMs: 1400,
+      mode: 'ai', targetHeight: 1920, quality: 'png', fallback: false, encoderUsed: 'PNG',
+    }));
+    await waitState(page, (st) => st.status === 'busy' && st.queueStatuses[1] === 'running', 5000, 'photo 2 running');
+    await page.evaluate(() => window.__mock.emit('job:done', {
+      jobId: 7, status: 'done', mediaType: 'image', outputPath: '/photos/Product Shot_upscaled_4x.png',
+      outWidth: 3200, outHeight: 2400, sizeBytes: 5100000, elapsedMs: 1600,
+      mode: 'ai', targetHeight: 2400, quality: 'png', fallback: false, encoderUsed: 'PNG',
+    }));
+    await waitState(page, (st) => st.status === 'done', 5000, 'photo queue done');
+    assert.ok((await page.textContent('#playBtnText')).includes('مشاهده عکس'), 'photo done button says View Photo');
+    await page.click('#compareBtn');
+    await waitState(page, (st) => st.compareOpen && st.compareLoaded, 5000, 'photo compare open');
+    await waitCompareImages(page);
+    await page.waitForTimeout(400);
+    assert.strictEqual(await page.isVisible('#cmpSeekWrap'), false, 'video time scrubber hidden on photo compare');
+    await shot(page, '18-photo-compare.png');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(100);
+
+    // Switch back to Video tab and verify previous video session was preserved
+    await page.click('#mediaTabGroup .media-tab[data-tab="video"]');
+    await page.waitForTimeout(150);
+    const backVideo = await getState(page);
+    assert.strictEqual(backVideo.mediaTab, 'video');
+    assert.strictEqual(backVideo.queueLength, 2, 'video queue preserved across tab switch');
+    assert.strictEqual(await page.isVisible('#resGroup'), true, 'video res group restored');
+    assert.deepStrictEqual(errors, [], 'v1.3 photo tab console errors: ' + errors.join(' | '));
+    record('v1.3 تب ویدیو و عکس: بزرگ‌نمایی ۲×/۴×، فرمت PNG/JPG/WebP، صف عکس، مقایسه بدون اسلایدر زمان و حفظ وضعیت هر تب', true);
   } finally {
     await context.close();
   }

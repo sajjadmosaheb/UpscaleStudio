@@ -334,6 +334,7 @@ fn probe_thumbnail_compare_and_settings_roundtrip() {
         target_height: Some(1080),
         info: Some(info.clone()),
         time_sec: None,
+        media_type: None,
     };
     let cmp = make_compare(&tools, &cmp_opts);
     assert!(cmp.ok, "compare should succeed: {:?}", cmp.error);
@@ -1048,6 +1049,105 @@ fn smart_middle_mode_produces_valid_1080p_output() {
     assert_eq!(result["outHeight"], 1080);
     let output = result["outputPath"].as_str().unwrap();
     assert!(Path::new(output).is_file());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn still_image_upscaling_fast_smart_ai_and_compare() {
+    let tools = require_tools();
+    let _guard = env_guard();
+    clear_test_env();
+    let dir = work_dir("image-upscale");
+    let photo = dir.join("sample.jpg");
+    run_ffmpeg(
+        &tools,
+        &[
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=160x120:duration=0.1",
+            "-frames:v",
+            "1",
+            "-q:v",
+            "5",
+            photo.to_str().unwrap(),
+        ],
+    );
+
+    let info = upscale_core::probe_image(&tools, photo.to_str().unwrap()).expect("probe_image");
+    assert_eq!((info.width, info.height), (160, 120));
+    assert_eq!(info.format, "JPEG");
+
+    let rec = Recorded::new(&tools);
+
+    // 1. Fast 2x PNG
+    let r_fast = rec.start(JobOptions {
+        input_path: Some(photo.to_string_lossy().into_owned()),
+        media_type: Some("image".into()),
+        mode: Some("fast".into()),
+        image_scale: Some(2),
+        image_format: Some("png".into()),
+        ..Default::default()
+    });
+    assert_eq!(r_fast["status"], "done", "fast image: {r_fast}");
+    assert_eq!(r_fast["mediaType"], "image");
+    assert_eq!(
+        (r_fast["outWidth"].as_u64(), r_fast["outHeight"].as_u64()),
+        (Some(320), Some(240))
+    );
+
+    // 2. Smart 4x JPG
+    let r_smart = rec.start(JobOptions {
+        input_path: Some(photo.to_string_lossy().into_owned()),
+        media_type: Some("image".into()),
+        mode: Some("smart".into()),
+        image_scale: Some(4),
+        image_format: Some("jpg".into()),
+        ..Default::default()
+    });
+    assert_eq!(r_smart["status"], "done", "smart image: {r_smart}");
+    assert_eq!(
+        (r_smart["outWidth"].as_u64(), r_smart["outHeight"].as_u64()),
+        (Some(640), Some(480))
+    );
+    let smart_out = r_smart["outputPath"].as_str().unwrap();
+    let probed_smart = upscale_core::probe_image(&tools, smart_out).expect("probe smart output");
+    assert_eq!((probed_smart.width, probed_smart.height), (640, 480));
+
+    // 3. Real-ESRGAN AI 2x PNG
+    let r_ai = rec.start(JobOptions {
+        input_path: Some(photo.to_string_lossy().into_owned()),
+        media_type: Some("image".into()),
+        mode: Some("ai".into()),
+        image_scale: Some(2),
+        image_format: Some("png".into()),
+        ..Default::default()
+    });
+    assert_eq!(r_ai["status"], "done", "ai image: {r_ai}");
+    assert_eq!(
+        (r_ai["outWidth"].as_u64(), r_ai["outHeight"].as_u64()),
+        (Some(320), Some(240))
+    );
+
+    // 4. Image Before/After compare + thumbnail
+    let thumb = upscale_core::make_image_thumbnail(&tools, photo.to_str().unwrap());
+    assert!(
+        thumb.ok
+            && thumb
+                .data_url
+                .unwrap()
+                .starts_with("data:image/jpeg;base64,")
+    );
+    let cmp = upscale_core::make_image_compare(&tools, photo.to_str().unwrap(), smart_out);
+    assert!(cmp.ok, "image compare failed: {:?}", cmp.error);
+    assert_eq!((cmp.width, cmp.height), (Some(640), Some(480)));
+    assert!(cmp.before.unwrap().starts_with("data:image/jpeg;base64,"));
+    assert!(cmp.after.unwrap().starts_with("data:image/jpeg;base64,"));
 
     let _ = fs::remove_dir_all(&dir);
 }
