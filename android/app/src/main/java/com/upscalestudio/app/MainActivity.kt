@@ -85,6 +85,9 @@ class MainActivity : ComponentActivity() {
                     onCompare = vm::openCompare,
                     onCloseCompare = vm::closeCompare,
                     onShare = ::shareResult,
+                    onCheckUpdates = vm::checkForUpdates,
+                    onDismissUpdate = vm::dismissUpdateDialog,
+                    onOpenUrl = ::openExternalUrl,
                 )
             }
         }
@@ -137,6 +140,13 @@ class MainActivity : ComponentActivity() {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         startActivity(Intent.createChooser(share, "Share Upscaled Output"))
+    }
+
+    private fun openExternalUrl(url: String) {
+        if (!url.startsWith("https://")) return
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }
     }
 
     private fun requestNotificationsIfNeeded() {

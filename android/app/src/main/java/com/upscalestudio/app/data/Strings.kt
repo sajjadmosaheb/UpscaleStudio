@@ -126,6 +126,18 @@ object Strings {
     fun footerOffline(lang: AppLanguage) = if (lang == AppLanguage.EN)
         "100% offline on your phone — no cloud upload" else "۱۰۰٪ آفلاین روی گوشی شما — بدون آپلود به سرور"
 
+    fun checkUpdateTitle(lang: AppLanguage) = if (lang == AppLanguage.EN) "App Update" else "بررسی نسخه جدید"
+    fun checkingUpdate(lang: AppLanguage) = if (lang == AppLanguage.EN) "Checking GitHub Releases…" else "در حال بررسی جدیدترین نسخه در گیت‌هاب…"
+    fun updateAvailable(lang: AppLanguage, latest: String) = if (lang == AppLanguage.EN)
+        "New version v$latest is available!" else "نسخه جدید ${fmtNum(lang, latest)} منتشر شده است!"
+    fun updateUpToDate(lang: AppLanguage, cur: String) = if (lang == AppLanguage.EN)
+        "You are on the latest version (v$cur)." else "شما روی آخرین نسخه (${fmtNum(lang, cur)}) هستید."
+    fun updateCurrentLabel(lang: AppLanguage, cur: String) = if (lang == AppLanguage.EN)
+        "Installed: v$cur" else "نسخه فعلی: ${fmtNum(lang, cur)}"
+    fun updateDownloadBtn(lang: AppLanguage) = if (lang == AppLanguage.EN) "Download APK" else "دانلود مستقیم APK"
+    fun updateError(lang: AppLanguage) = if (lang == AppLanguage.EN)
+        "Could not check for updates (check internet connection)." else "بررسی نسخه جدید ممکن نشد (اتصال اینترنت را چک کنید)."
+
     fun statusLabel(lang: AppLanguage, s: QueueItemStatus) = when (s) {
         QueueItemStatus.QUEUED -> if (lang == AppLanguage.EN) "Queued" else "در صف"
         QueueItemStatus.RUNNING -> if (lang == AppLanguage.EN) "Processing…" else "در حال پردازش…"

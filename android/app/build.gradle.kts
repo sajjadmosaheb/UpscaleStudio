@@ -1,7 +1,45 @@
+import java.io.File
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+fun loadReleaseKeystore(): Properties? {
+    val envPath = System.getenv("ANDROID_KEYSTORE_FILE")
+    val envPass = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+    val envAlias = System.getenv("ANDROID_KEY_ALIAS")
+    val envKeyPass = System.getenv("ANDROID_KEY_PASSWORD")
+    if (!envPath.isNullOrBlank() && !envPass.isNullOrBlank() && !envAlias.isNullOrBlank() && !envKeyPass.isNullOrBlank() && File(envPath).isFile) {
+        return Properties().apply {
+            setProperty("storeFile", envPath)
+            setProperty("storePassword", envPass)
+            setProperty("keyAlias", envAlias)
+            setProperty("keyPassword", envKeyPass)
+        }
+    }
+    val localProps = listOf(
+        file("${System.getProperty("user.home")}/.config/upscalestudio/keystore.properties"),
+        rootProject.file("keystore.properties"),
+    ).firstOrNull { it.isFile }
+    if (localProps != null) {
+        val props = Properties().apply { localProps.inputStream().use { load(it) } }
+        val sf = props.getProperty("storeFile")
+        if (!sf.isNullOrBlank() && File(sf).isFile) return props
+    }
+    return null
+}
+
+val releaseKeystoreProps = loadReleaseKeystore()
+val appVersionName = (findProperty("appVersion") as String?)?.trim()?.removePrefix("v")?.ifBlank { null } ?: "1.3.0"
+val appVersionCode = run {
+    val parts = appVersionName.split(".").mapNotNull { it.filter(Char::isDigit).toIntOrNull() }
+    val major = parts.getOrElse(0) { 1 }
+    val minor = parts.getOrElse(1) { 3 }
+    val patch = parts.getOrElse(2) { 0 }
+    major * 10000 + minor * 100 + patch
 }
 
 android {
@@ -13,8 +51,8 @@ android {
         applicationId = "com.upscalestudio.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 130
-        versionName = "1.3.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -33,6 +71,17 @@ android {
         }
     }
 
+    signingConfigs {
+        if (releaseKeystoreProps != null) {
+            create("release") {
+                storeFile = file(releaseKeystoreProps.getProperty("storeFile"))
+                storePassword = releaseKeystoreProps.getProperty("storePassword")
+                keyAlias = releaseKeystoreProps.getProperty("keyAlias")
+                keyPassword = releaseKeystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -41,8 +90,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Allow unsigned/debug-signed local release builds when no release keystore env is set
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (releaseKeystoreProps != null) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
         debug {
             isMinifyEnabled = false

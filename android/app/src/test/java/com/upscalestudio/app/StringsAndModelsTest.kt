@@ -3,7 +3,9 @@ package com.upscalestudio.app
 import com.upscalestudio.app.data.AppLanguage
 import com.upscalestudio.app.data.Strings
 import com.upscalestudio.app.engine.ModelManager
+import com.upscalestudio.app.engine.UpdateChecker
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,5 +32,14 @@ class StringsAndModelsTest {
             assertTrue("binUrl missing for ${m.id}", m.binUrl.startsWith("https://"))
             assertTrue("paramUrl missing for ${m.id}", m.paramUrl.startsWith("https://"))
         }
+    }
+
+    @Test
+    fun comparesSemanticVersionsCorrectly() {
+        assertTrue(UpdateChecker.isNewerVersion("1.4.0", "1.3.0"))
+        assertTrue(UpdateChecker.isNewerVersion("v1.3.1", "1.3.0"))
+        assertTrue(UpdateChecker.isNewerVersion("2.0.0", "1.9.9"))
+        assertFalse(UpdateChecker.isNewerVersion("1.3.0", "1.3.0"))
+        assertFalse(UpdateChecker.isNewerVersion("1.2.9", "1.3.0"))
     }
 }

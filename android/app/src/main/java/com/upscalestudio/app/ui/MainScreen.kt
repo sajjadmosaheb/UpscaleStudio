@@ -23,17 +23,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -100,6 +100,9 @@ fun MainScreen(
     onCompare: (MediaItem) -> Unit,
     onCloseCompare: () -> Unit,
     onShare: (MediaItem) -> Unit,
+    onCheckUpdates: () -> Unit = {},
+    onDismissUpdate: () -> Unit = {},
+    onOpenUrl: (String) -> Unit = {},
 ) {
     val dir = if (ui.language == AppLanguage.FA) LayoutDirection.Rtl else LayoutDirection.Ltr
     val lang = ui.language
@@ -126,6 +129,7 @@ fun MainScreen(
                 TopHeader(
                     lang = lang,
                     onSetLang = onSetLang,
+                    onCheckUpdates = onCheckUpdates,
                 )
 
                 MediaTabSwitcher(
@@ -247,18 +251,37 @@ fun MainScreen(
                     onDismiss = { onToggleModelGuide(false) },
                 )
             }
+
+            if (ui.showUpdateDialog) {
+                UpdateDialog(
+                    lang = lang,
+                    checking = ui.updateChecking,
+                    info = ui.updateInfo,
+                    error = ui.updateError,
+                    onDownload = { url -> onOpenUrl(url) },
+                    onDismiss = onDismissUpdate,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun TopHeader(lang: AppLanguage, onSetLang: (AppLanguage) -> Unit) {
+private fun TopHeader(
+    lang: AppLanguage,
+    onSetLang: (AppLanguage) -> Unit,
+    onCheckUpdates: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             Box(
                 modifier = Modifier
                     .size(40.dp)
@@ -285,30 +308,126 @@ private fun TopHeader(lang: AppLanguage, onSetLang: (AppLanguage) -> Unit) {
             }
         }
 
-        // FA / EN pill toggle
-        Row(
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Optional Check for Updates button (100% opt-in, no background network calls)
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .border(1.dp, UpsColors.Border, RoundedCornerShape(10.dp))
+                    .clickable(onClick = onCheckUpdates),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdate,
+                    contentDescription = Strings.checkUpdateTitle(lang),
+                    tint = UpsColors.TealSoft,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            // FA / EN pill toggle
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .border(1.dp, UpsColors.Border, RoundedCornerShape(10.dp))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                listOf(AppLanguage.FA to "FA", AppLanguage.EN to "EN").forEach { (l, label) ->
+                    val active = l == lang
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (active) UpsColors.Teal.copy(alpha = 0.25f) else Color.Transparent)
+                            .clickable { onSetLang(l) }
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (active) UpsColors.TealSoft else UpsColors.Muted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateDialog(
+    lang: AppLanguage,
+    checking: Boolean,
+    info: com.upscalestudio.app.engine.UpdateInfo?,
+    error: String?,
+    onDownload: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
             modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color.White.copy(alpha = 0.06f))
-                .border(1.dp, UpsColors.Border, RoundedCornerShape(10.dp))
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .border(1.dp, UpsColors.Border, RoundedCornerShape(20.dp)),
+            color = UpsColors.BgCard,
         ) {
-            listOf(AppLanguage.FA to "FA", AppLanguage.EN to "EN").forEach { (l, label) ->
-                val active = l == lang
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(if (active) UpsColors.Teal.copy(alpha = 0.25f) else Color.Transparent)
-                        .clickable { onSetLang(l) }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = label,
-                        color = if (active) UpsColors.TealSoft else UpsColors.Muted,
-                        fontSize = 11.sp,
+                        text = Strings.checkUpdateTitle(lang),
+                        color = UpsColors.Text,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                     )
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Rounded.Close, contentDescription = Strings.closeBtn(lang), tint = UpsColors.Muted)
+                    }
+                }
+
+                when {
+                    checking -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CircularProgressIndicator(color = UpsColors.Teal, modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                            Text(Strings.checkingUpdate(lang), color = UpsColors.Muted, fontSize = 13.sp)
+                        }
+                    }
+                    error != null -> {
+                        Text(Strings.updateError(lang), color = UpsColors.Danger, fontSize = 13.sp)
+                    }
+                    info != null && info.hasUpdate -> {
+                        Text(Strings.updateAvailable(lang, info.latestVersion), color = UpsColors.Ok, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(Strings.updateCurrentLabel(lang, info.currentVersion), color = UpsColors.Muted, fontSize = 12.sp)
+                        Button(
+                            onClick = { onDownload(info.apkDownloadUrl) },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = UpsColors.Teal, contentColor = Color(0xFF042622)),
+                            shape = RoundedCornerShape(11.dp),
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(Strings.updateDownloadBtn(lang), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    info != null -> {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = UpsColors.Ok, modifier = Modifier.size(20.dp))
+                            Text(Strings.updateUpToDate(lang, info.currentVersion), color = UpsColors.Text, fontSize = 13.5.sp)
+                        }
+                    }
                 }
             }
         }
@@ -906,7 +1025,7 @@ private fun ActionPanel(
                             colors = ButtonDefaults.buttonColors(containerColor = UpsColors.Teal, contentColor = Color(0xFF042622)),
                             shape = RoundedCornerShape(11.dp),
                         ) {
-                            Icon(Icons.Rounded.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.AutoMirrored.Rounded.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(5.dp))
                             Text(Strings.compareBtn(lang), fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                         }

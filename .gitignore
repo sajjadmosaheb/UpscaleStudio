@@ -24,6 +24,9 @@ android/build/
 android/app/build/
 android/app/.cxx/
 android/local.properties
+android/keystore.properties
+**/*.jks
+**/*.keystore
 android/app/src/main/cpp/ncnn-android-vulkan/
 android/*.apk
 android/*.aab

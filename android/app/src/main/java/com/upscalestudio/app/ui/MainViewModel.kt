@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.upscalestudio.app.BuildConfig
 import com.upscalestudio.app.data.AiResourceProfile
 import com.upscalestudio.app.data.AppLanguage
 import com.upscalestudio.app.data.CompareData
@@ -20,6 +21,8 @@ import com.upscalestudio.app.engine.CancelledException
 import com.upscalestudio.app.engine.ImageUpscaler
 import com.upscalestudio.app.engine.ModelManager
 import com.upscalestudio.app.engine.NativeUpscaler
+import com.upscalestudio.app.engine.UpdateChecker
+import com.upscalestudio.app.engine.UpdateInfo
 import com.upscalestudio.app.engine.VideoUpscaler
 import com.upscalestudio.app.service.UpscaleForegroundService
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +55,10 @@ data class UiState(
     val bannerMessage: String? = null,
     val compareData: CompareData? = null,
     val compareLoading: Boolean = false,
+    val showUpdateDialog: Boolean = false,
+    val updateChecking: Boolean = false,
+    val updateInfo: UpdateInfo? = null,
+    val updateError: String? = null,
 ) {
     val activeQueue: List<MediaItem>
         get() = if (tab == MediaTab.PHOTO) photoQueue else videoQueue
@@ -358,6 +365,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.after.recycle()
         }
         _ui.update { it.copy(compareData = null, compareLoading = false) }
+    }
+
+    fun checkForUpdates() {
+        if (_ui.value.updateChecking) return
+        _ui.update { it.copy(showUpdateDialog = true, updateChecking = true, updateInfo = null, updateError = null) }
+        viewModelScope.launch {
+            val res = UpdateChecker.checkLatestRelease(BuildConfig.VERSION_NAME)
+            res.onSuccess { info ->
+                _ui.update { it.copy(updateChecking = false, updateInfo = info, updateError = null) }
+            }.onFailure { err ->
+                _ui.update { it.copy(updateChecking = false, updateError = err.message ?: "Network error") }
+            }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _ui.update { it.copy(showUpdateDialog = false) }
     }
 
     private fun updateItem(isPhoto: Boolean, index: Int, transform: (MediaItem) -> MediaItem) {
