@@ -17,3 +17,14 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 *.log
+
+# Android build artifacts & fetched NCNN native libs
+android/.gradle/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/local.properties
+android/app/src/main/cpp/ncnn-android-vulkan/
+android/*.apk
+android/*.aab
+

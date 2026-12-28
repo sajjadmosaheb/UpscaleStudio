@@ -1,0 +1,56 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "android/**"
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    name: Build Android ARM64 APK (Kotlin + NCNN Vulkan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-35 build-tools;35.0.1 ndk;27.2.12479018 cmake;3.22.1"
+
+      - name: Fetch Tencent NCNN Android Vulkan
+        run: android/scripts/fetch-ncnn.sh
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Android unit tests
+        working-directory: android
+        run: ./gradlew testDebugUnitTest
+
+      - name: Build ARM64 Release APK
+        working-directory: android
+        run: ./gradlew assembleRelease
+
+      - name: Stage APK artifact
+        run: |
+          mkdir -p android-dist
+          cp android/app/build/outputs/apk/release/app-release.apk android-dist/UpscaleStudio-android-arm64.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: upscalestudio-android-arm64-apk
+          path: android-dist/UpscaleStudio-android-arm64.apk

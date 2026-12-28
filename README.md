@@ -8,7 +8,7 @@
 
 [![Release](https://img.shields.io/github/v/release/sajjadmosaheb/UpscaleStudio?style=flat-square&color=00c2a8)](https://github.com/sajjadmosaheb/UpscaleStudio/releases/latest)
 [![Built with Rust](https://img.shields.io/badge/Built%20with-Rust%20%2B%20Tauri%202-dea584?style=flat-square&logo=rust)](https://www.rust-lang.org/)
-[![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows-blue?style=flat-square)](#download--install)
+[![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20%7C%20Android-blue?style=flat-square)](#download--install)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 
 [**English**](#english) · [**فارسی**](#فارسی)
@@ -118,6 +118,11 @@ chmod +x UpscaleStudio-1.3.0-x86_64.AppImage
 2. Run `UpscaleStudio.exe` directly — no installer required (also includes `upscalestudio-cli.exe`, `ffmpeg`, and `realesrgan-ncnn-vulkan`).
 3. Requires the Microsoft WebView2 Runtime (preinstalled on Windows 11 and most Windows 10 systems).
 
+#### Android (`ARM64 .apk` — Android 8.0+ / Vulkan GPU)
+
+1. Download `UpscaleStudio-1.3.0-android-arm64.apk` (~12 MB) from the [**Releases**](https://github.com/sajjadmosaheb/UpscaleStudio/releases/latest) page and install it on your Android phone.
+2. Includes the native **NCNN Vulkan Real-ESRGAN** engine (`librealesrgan_jni.so`), built-in `realesr-animevideov3-x2` model, **Photo + Video** tabs, Gallery export (`Pictures/UpscaleStudio` & `Movies/UpscaleStudio`), Share-from-Gallery support, and a built-in one-click Model Guide.
+
 #### Standalone CLI (`Linux` / `Windows` / `macOS Apple Silicon`)
 
 Download `upscalestudio-cli-linux-x64`, `upscalestudio-cli-win32-x64.exe`, or `upscalestudio-cli-macos-arm64` from the [**Releases**](https://github.com/sajjadmosaheb/UpscaleStudio/releases/latest) page.
@@ -226,6 +231,7 @@ upscalestudio
 
 - **لینوکس (نسخه عمومی AppImage):** فایل `UpscaleStudio-1.3.0-x86_64.AppImage` را دانلود کرده، دسترسی اجرا بدهید و اجرا کنید.
 - **ویندوز (۶۴ بیتی پرتابل):** فایل `UpscaleStudio-1.3.0-win32-x64.zip` را استخراج کرده و مستقیماً `UpscaleStudio.exe` را اجرا کنید (بدون نیاز به نصب؛ شامل `ffmpeg`، `realesrgan-ncnn-vulkan` و `upscalestudio-cli.exe`).
+- **اندروید (نسخه ARM64 — اندروید ۸ به بالا):** فایل `UpscaleStudio-1.3.0-android-arm64.apk` (تنها ~۱۲ مگابایت!) را روی گوشی نصب کنید — شامل موتور بومی C++/Vulkan NCNN، مدل داخلی Real-ESRGAN، تب عکس و ویدیو، مقایسه قبل/بعد، ذخیره مستقیم در گالری و اشتراک‌گذاری مستقیم از گالری گوشی.
 - **نسخه خط فرمان مستقل (`upscalestudio-cli`):** برای لینوکس، ویندوز و macOS Apple Silicon در صفحه Releases قابل دانلود است.
 
 ### مدل‌های پیشنهادی AI (اختیاری و کاملاً آفلاین)
